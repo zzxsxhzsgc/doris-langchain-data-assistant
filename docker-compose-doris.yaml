@@ -1,0 +1,46 @@
+# Doris 4.0.3 单机快速启动（Windows Docker Desktop 版）
+# 配置取自官方 start-doris.sh 的 Mac 分支（bridge 网络 + 端口映射），
+# 官方脚本只允许 Linux/Mac 运行，Windows 上直接用它生成的同一份配置启动。
+# 端口：8030 FE Web / 9030 FE MySQL 协议 / 8040 BE Web / 9050 BE BRPC
+# 镜像地址带 docker.1ms.run 前缀：Docker Desktop 默认镜像源(docker.xuanyuan.me)繁忙，
+# 显式指定已确认可用的源，避免再次命中繁忙节点。
+name: doris-quickstart
+
+services:
+  fe:
+    image: docker.1ms.run/apache/doris:fe-4.0.3
+    hostname: fe
+    restart: unless-stopped
+    ports:
+      - 8030:8030
+      - 9030:9030
+      - 9010:9010
+    environment:
+      - FE_SERVERS=fe1:172.20.80.2:9010
+      - FE_ID=1
+    networks:
+      custom_network:
+        ipv4_address: 172.20.80.2
+
+  be:
+    image: docker.1ms.run/apache/doris:be-4.0.3
+    hostname: be
+    restart: unless-stopped
+    ports:
+      - 8040:8040
+      - 9050:9050
+    environment:
+      - FE_SERVERS=fe1:172.20.80.2:9010
+      - BE_ADDR=172.20.80.3:9050
+    depends_on:
+      - fe
+    networks:
+      custom_network:
+        ipv4_address: 172.20.80.3
+
+networks:
+  custom_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.80.0/24

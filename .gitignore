@@ -1,0 +1,8 @@
+# 本地密钥，不要提交到 git
+.env
+
+# Python 缓存
+__pycache__/
+
+# 运行时生成的对话历史（用户聊天记录，不入库）
+data/chat_history/

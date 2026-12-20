@@ -1,0 +1,8 @@
+mysql-connector-python>=9.0
+dashscope>=1.20.0
+python-dotenv>=1.0.0
+numpy>=1.26
+langchain-core>=0.3
+langchain-community>=0.3
+langchain-text-splitters>=0.3
+flask>=3.0

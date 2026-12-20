@@ -1,0 +1,23 @@
+# MySQL 8.0（业务库 business_db + 元数据库 data_metadata）
+# 宿主机端口用 3307：本机 3306 已被系统自带的 MySQL80 服务占用，互不干扰
+# root 密码 123456，与项目文档 config.py 一致
+name: mysql-quickstart
+
+services:
+  mysql:
+    image: docker.1ms.run/library/mysql:8.0
+    hostname: mysql
+    restart: unless-stopped
+    ports:
+      - 3307:3306
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_ROOT_HOST: "%"
+      TZ: Asia/Shanghai
+    # 与项目文档 datasource.py 一致，root 使用 mysql_native_password 认证
+    command: --default-authentication-plugin=mysql_native_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:
