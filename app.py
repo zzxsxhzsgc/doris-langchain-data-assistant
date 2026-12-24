@@ -203,6 +203,7 @@ def api_chat():
 - 用户每日登录事实表是做什么的？
 - login_date 字段代表什么含义？
 - 最近30天活跃用户总数的指标定义？
+- 最近7天一共有多少用户登录过？
 
 我会基于系统中的元数据，为你提供专业、准确的解答。"""
         return jsonify({"conversation_id": None, "content": welcome_message, "is_welcome": True})

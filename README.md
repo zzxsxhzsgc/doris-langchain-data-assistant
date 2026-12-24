@@ -1,8 +1,8 @@
 # 基于 Doris + LangChain 构建数据智能运营 AI 助手
 
 一个面向数据团队的自助式智能问答助手：业务方用自然语言提问，系统自动识别意图，
-分别走「表信息查询」「字段信息查询」「指标口径查询」三条链路，基于元数据与向量知识库
-由大模型生成 Markdown 回答，解决数仓「找数难、问数繁、答数重」的问题。
+分别走「表信息查询」「字段信息查询」「指标口径查询」「数据查询（Text-to-SQL，融合 SQLBot 思路）」四条链路，
+基于元数据、向量知识库与示例数仓，由大模型生成 Markdown 回答，解决数仓「找数难、问数繁、答数重」的问题。
 
 > 技术栈：Apache Doris 4.0.3（ANN 向量索引）+ MySQL 8.0 + Python 3.13 + Flask + LangChain + 阿里云百炼（qwen-flash / text-embedding-v3）+ Prompt 工程 + Docker Compose
 
@@ -16,6 +16,7 @@
   - **表信息查询**：某张表是做什么的？在哪个分层？有哪些核心字段？
   - **字段信息查询**：某个字段是什么含义、什么类型？
   - **指标口径查询**：某个指标怎么定义、怎么算（给 SQL 示例）？
+  - **数据查询**（融合 SQLBot 智能问数）：最近 7 天有多少用户登录？今天支付成功总金额是多少？（Text-to-SQL 生成 SQL → 只读校验 → 示例数仓执行 → 结果表格）
 - 效果指标（项目文档口径）：问答准确率 85%+，单名数据开发平均每月节省约 10 小时答疑时间。
 
 ## 2. 总体架构（离线 + 在线两条流程）
@@ -33,6 +34,7 @@
      ├─ 表信息查询   ──▶ MySQL ods_meta_table_info_dd 按表名/描述 LIKE 匹配 + ods_meta_table_lineage_dd 查上下游血缘
      ├─ 列信息查询   ──▶ MySQL data_metadata.ods_meta_columns_info_dd 按字段名/描述 LIKE 模糊匹配
      ├─ 指标定义查询 ──▶ 查询向量化 ──▶ Doris ANN 近似检索 top3 ──▶ 组装上下文 + 知识库 + 对话历史 ──▶ qwen-flash ──▶ Markdown 回答
+     ├─ 数据查询     ──▶ qwen-flash Text-to-SQL（DDL + 口径示例 SQL + 对话历史）──▶ 只读校验 ──▶ MySQL 示例数仓(dwd/dws)执行 ──▶ 结果表 + qwen-flash ──▶ Markdown 回答
      └─ 其他        ──▶ 返回固定引导话术（提示明确说表名/字段名/指标名）
  回答保存到 MySQL user_conversations，可点赞/打星评价
                         └──────────────────────────────────────────────────────────────────────────────────────┘
@@ -43,7 +45,7 @@
 | 组件 | 容器 | 宿主机端口 | 账号 | 存什么 |
 |---|---|---|---|---|
 | Apache Doris 4.0.3（FE+BE） | `doris-quickstart-fe-1` / `-be-1` | 8030(FE Web)、9030(SQL)、8040/9050(BE) | root / 空密码 | 向量库 `doris_document_db.doris_vector_table` |
-| MySQL 8.0 | `mysql-quickstart-mysql-1` | 3307 | root / 123456 | `business_db`（用户/对话/上传记录）+ `data_metadata`（表/字段/血缘元数据） |
+| MySQL 8.0 | `mysql-quickstart-mysql-1` | 3307 | root / 123456 | `business_db`（用户/对话/上传记录）+ `data_metadata`（表/字段/血缘元数据）+ `dwd`/`dws`（数据查询示例数仓） |
 
 > 说明：本机 3306 被系统自带的 MySQL80 服务占用，所以项目 MySQL 用容器跑在 3307，互不干扰。
 > 项目文档里 DB_CONFIG_* 写的是 localhost:3306 / root / 123456，本项目等价改为 127.0.0.1:3307。
@@ -85,6 +87,13 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 样例表包括 `dwd_user_login_di`（用户每日登录事实表）、`dws_user_behavior_1d`（用户日行为宽表）、
 `ads_user_summary_dm`、`dwd_payment_fact_di`、`ods_log_raw_dd` 等 10 张。
 
+### 3.4 MySQL 示例数仓 `dwd` / `dws`（`sql/03_mysql_warehouse_data.sql`）
+
+「数据查询」意图的 Text-to-SQL 执行库（融合 SQLBot 智能问数思路）：
+`dwd.dwd_user_login_di`（24 行）、`dws.dws_user_behavior_1d`（27 行）、`dwd.dwd_payment_fact_di`（15 行）。
+日期基于 `CURDATE()` 动态生成（初始化时刷新），保证「今天 / 近7天 / 近30天」等口径随时可查；
+数据与 `index_define.md` 的指标口径一致（如近 7 天去重登录用户 = 6、今天 DAU = 2、今天支付成功金额 = 398.50）。
+
 ## 4. 离线流程（文档向量化）
 
 入口：管理员在 `/admin` 上传文档（`/api/upload`）自动触发；也可用 `python scripts/test_offline_flow.py` 验证。
@@ -108,18 +117,25 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 入口：`/api/chat` -> `intent_recognition.execute(query, user_id)`。
 
 1. **意图识别**（`intent_recognition.py`）：用 prompt 让 `qwen-flash` 只输出 `意图类型:关键词`，
-   四类：表信息查询 / 列信息查询 / 指标定义查询 / 其他。`parse_intent` 做了容错解析（中文冒号、星号、空白）。
-   映射为 types：table / column / document / default。
+   五类：表信息查询 / 列信息查询 / 指标定义查询 / 数据查询 / 其他。`parse_intent` 做了容错解析（中文冒号、星号、空白）。
+   prompt 里附带该用户最近 6 条对话历史（过滤固定兜底话术），用于识别「那昨天呢」「今天呢」这类省略式追问；
+   映射为 types：table / column / document / data / default。
 2. **检索上下文**（`MetricRAGSystem.search_metric_definitions`）：
    - `document`：把用户问题 embedding（512 维）-> `DorisVectorClient` 走 9030 端口执行
      `l2_distance_approximate(embedding, [...]) ORDER BY distance LIMIT 3`，取 top3 chunk 的 content；
    - `table`：`datasource.search_by_table(kw)` -> `WHERE table_name LIKE %kw% OR comment LIKE %kw%`，
      并调用 `datasource.search_by_table_lineage(kw)` 查上下游血缘，格式化为「上游表 库.表（层） → 下游表 库.表（层）」一并作为上下文；
+     元数据表（data_metadata）未命中时回退到 `search_vector_documents(query)`（Doris 向量检索，可命中管理员上传的建表语句文档）；
    - `column`：`datasource.search_by_column(kw)` -> `WHERE column_name LIKE %kw% OR column_desc LIKE %kw%`；
+     元数据未命中时同样回退到 Doris 向量检索；
+   - `data`：融合 SQLBot 智能问数（`text_to_sql.py`）：qwen-flash 按「表结构 DDL + 口径示例 SQL 校准 + 最近 5 条对话历史」生成 MySQL `SELECT` ->
+     `is_safe_select` 只读安全校验（仅允许单条 SELECT/WITH，拒绝写操作与多语句）-> 在 MySQL 示例数仓（dwd/dws）执行
+     （执行报错会把错误反馈给模型修正一次）-> 得到「SQL + Markdown 结果表」上下文；
    - `default`：固定话术。
-3. **组装 Prompt + 对话历史**（`rag.py`）：按类型选模板（表/字段/指标/默认各一套），
+3. **组装 Prompt + 对话历史**（`rag.py`）：按类型选模板（表/字段/指标/数据查询/默认各一套），
    表格类 prompt 里内置元数据表 DDL 方便模型理解字段；回答要求固定四级标题结构
-   （指标口径：指标确认 / 指标定义 / 计算逻辑 SQL 示例 / 补充说明），
+   （指标口径：指标确认 / 指标定义 / 计算逻辑 SQL 示例 / 补充说明；
+   数据查询：查询说明 / SQL 语句 / 查询结果 / 结果解读，且禁止编造结果之外的数字），
    `RunnableWithMessageHistory` + `FileChatMessageHistory`（`data/chat_history/<user_id>.json`，只带最近 5 条）提供多轮记忆。
 4. **调用模型**：LangChain `ChatTongyi(model_name="qwen-flash") | StrOutputParser`，返回 Markdown。
 5. **保存对话**：`user_conversations` 插入 (user_id, query, response)，返回 conversation_id，供 `/api/rate` 点赞/打星。
@@ -156,11 +172,13 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 ├── config.py                     # 全部配置：Doris/MySQL 连接、知识库目录、切分参数、embedding 模型/维度、去重阈值 0.9
 ├── sql/01_create_doris_vector_table.sql   # Doris 向量表 DDL
 ├── sql/02_mysql_schema.sql                # business_db + data_metadata 建库建表 + 元数据样例数据
+├── sql/03_mysql_warehouse_data.sql        # dwd/dws 示例数仓（数据查询 Text-to-SQL 的执行库，日期基于 CURDATE() 动态生成）
 ├── data/knowledge/index_define.md         # 知识库：6 个指标口径
 ├── data/chat_history/                     # 对话历史 json（运行时生成）
 ├── vector_build.py               # 离线流程：build_vector / MysqlConnector(data_opt_add/delete/select)
 ├── doris_vector_search.py        # 自研轻量 Doris 向量检索封装（AuthOptions / DorisVectorClient / .search().limit().select().to_list()）
 ├── datasource.py                 # MySQL 元数据查询：search_by_table / search_by_column / search_by_table_lineage
+├── text_to_sql.py                # 数据查询：Text-to-SQL 生成 + 只读安全校验 + MySQL 示例数仓执行（融合 SQLBot 思路）
 ├── utils.py                      # Decimal/datetime JSON 序列化
 ├── rag.py                        # 三套 Prompt 模板 + 对话历史 + MetricRAGSystem.query_metric
 ├── intent_recognition.py         # 意图识别 Prompt + 解析 + 分派
@@ -170,10 +188,10 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 └── scripts/
     ├── init_doris.py             # 建 Doris 向量表 + 校验（8 项）
     ├── test_doris_vector.py      # 3 条测试向量写入 + l2_distance_approximate 检索（5 项）
-    ├── init_mysql.py             # 建 MySQL 六个表 + 校验（11 项）
+    ├── init_mysql.py             # 建 MySQL 四库 9 表（含示例数仓）+ 校验（19 项）
     ├── test_dashscope.py         # 验证 API Key / qwen-flash / text-embedding-v3（3 项）
     ├── test_offline_flow.py      # 离线流程验证（8 项）
-    ├── test_online_flow.py       # 在线流程验证（8 项，含真模型调用）
+    ├── test_online_flow.py       # 在线流程验证（15 项，含数据查询/血缘/上下文追问，真模型调用）
     └── test_web_flow.py          # Web 端到端验证（16 项，需先起 python app.py）
 ```
 
@@ -189,7 +207,7 @@ python -m pip install -r requirements.txt
 # 3) 在项目根目录 .env 写入 DASHSCOPE_API_KEY=sk-你的百炼Key（阿里云百炼控制台 API-KEY 管理页复制，35 位）
 # 4) 初始化
 python scripts/init_doris.py        # 建 Doris 库表 + 校验
-python scripts/init_mysql.py        # 建 MySQL 两库六表 + 元数据样例
+python scripts/init_mysql.py        # 建 MySQL 四库九表 + 元数据/示例数仓样例
 python scripts/test_offline_flow.py # 知识库文档向量化写 Doris + 检索验证
 # 5) 启动 Web
 python app.py                       # http://127.0.0.1:5000
@@ -197,16 +215,26 @@ python app.py                       # http://127.0.0.1:5000
 
 预置账号（测试时创建）：管理员 `admin / admin123456`；普通用户 `demo_user / demo123456`（也可在注册页自行注册）。
 
+> ⚠️ **Doris FE 内存坑（必看）**：官方 `doris:fe-4.0.3` 镜像的 `fe.conf` 默认 `JAVA_OPTS_FOR_JDK_17` 是 `-Xmx8192m -Xms8192m`。
+> Docker Desktop 默认虚拟机只有 ~7.6GB 内存时，FE 堆会用掉 5GB+（实际存活对象只有几百 MB），
+> 宿主机可用内存被吃光，BE 查询报 `MEM_ALLOC_FAILED ... sys available memory xxx MB`，表现为聊天接口 500。
+> 修复：调小 FE 堆并重启 FE（数据在容器层，`docker restart` 不会丢数据）：
+> ```powershell
+> docker exec doris-quickstart-fe-1 sed -i 's/-Xmx8192m -Xms8192m/-Xmx2048m -Xms512m/' /opt/apache-doris/fe/conf/fe.conf
+> docker restart doris-quickstart-fe-1
+> ```
+> 注意：`docker compose down/up` 重建容器会丢失该修改（也会丢容器内数据），重建后需重新执行上面的 sed 并重新初始化/上传文档。
+
 ## 9. 验证脚本与预期结论
 
 | 脚本 | 检查内容 | 结果 |
 |---|---|---|
 | `scripts/init_doris.py` | FE/BE 存活、版本 4.0.x、表存在、ANN 索引 dim=512/hnsw/l2_distance | 8/8 |
 | `scripts/test_doris_vector.py` | A=[1,0..] C=归一化[0.99,0.1..] B=[0,1..]，查询 A 距离 0 / 0.100626 / 1.414214 | 5/5 |
-| `scripts/init_mysql.py` | 2 库 6 表、3 张元数据表各 10 行、中文正常 | 11/11 |
+| `scripts/init_mysql.py` | 4 库 9 表、3 张元数据表各 10 行 + 示例数仓 24/27/15 行、中文正常 | 19/19 |
 | `scripts/test_dashscope.py` | Key 格式 & 长度 35、qwen-flash 可用、embedding 512 维 | 3/3 |
 | `scripts/test_offline_flow.py` | 第 1 次 6 chunk 入库；第 2 次 6 条全部判重 0 插入；两个语义问题检索命中；按文档删除 | 8/8 |
-| `scripts/test_online_flow.py` | 意图解析单测；表/字段模糊匹配与表血缘单测；4 条端到端链路（表/字段/指标/其他）+ 表血缘问答 + 对话历史落盘 | 10/10 |
+| `scripts/test_online_flow.py` | 意图解析单测；表/字段/血缘模糊匹配单测；Text-to-SQL 解析与只读安全校验单测；示例数仓近7天登录用户=6；5 条端到端链路（表/字段/指标/数据查询/其他）+ 表血缘问答 + 上下文追问（那昨天呢）+ 对话历史落盘 | 15/15 |
 | `scripts/test_web_flow.py` | 未登录跳转/登录/聊天/评价/权限拦截/管理员后台/上传→向量化→下载→删除清向量/知识库保护 | 16/16 |
 
 ## 10. 关键设计点
@@ -221,8 +249,11 @@ python app.py                       # http://127.0.0.1:5000
    指标口径是长文本知识，走 embedding + 向量检索 + RAG。
 4. **防幻觉**：把检索内容作为「已知信息」塞进 prompt；要求固定 Markdown 结构、不存在时明确说未收录；
    default 分支只回引导话术不做推断；多轮只带最近 5 条历史。
-5. **Prompt 工程要点**：说清楚要什么、固定输出格式、给示例、注入数据上下文、限制乱编、拆步骤、控制风格、模板+动态数据。
-6. **工程适配（Windows/国内环境）**：Docker 镜像源 `docker.1ms.run`；MySQL 容器改用 3307；
+5. **融合 SQLBot 智能问数（Text-to-SQL）**：意图识别多一类「数据查询」；SQL 生成带表结构 DDL + 口径示例 SQL 校准 + 最近对话历史；
+   执行前做只读安全校验（仅单条 SELECT/WITH、关键字黑名单、无 LIMIT 自动补上限）；执行报错回灌模型修正一次；
+   回答只引用真实查询结果，禁止编造数字。
+6. **Prompt 工程要点**：说清楚要什么、固定输出格式、给示例、注入数据上下文、限制乱编、拆步骤、控制风格、模板+动态数据。
+7. **工程适配（Windows/国内环境）**：Docker 镜像源 `docker.1ms.run`；MySQL 容器改用 3307；
    `.env` + python-dotenv 管 Key；自写 `doris_vector_search.py` 替代会把 `mysql-connector-python` 覆盖坏的第三方包；
    下载接口读入内存返回修复 Windows 删除文件 WinError 32。
 
@@ -233,6 +264,7 @@ python app.py                       # http://127.0.0.1:5000
 - **load_vector 一次性把全表向量读进内存**（仅用于判断是否为空），可精简；`get_history` 文件历史为单机文件，可换 Redis/MySQL。
 - **同步调用大模型**：一次问答数秒，无流式输出；可改 SSE 流式、加缓存和并发。
 - **数据时效**：元数据表有 dt 分区字段，模糊查询未按最新 dt 过滤，真实同步场景需加 `WHERE dt = 最新业务日期`。
+- **数据查询只面向 3 张示例数仓表**：未做表/行级权限与查询超时，SQL 校验是正则 + 关键字黑名单（生产可换 sqlglot 做 AST 解析 + 只读数据库账号）。
 - **安全**：Flask `secret_key`、session 默认配置、无 CSRF/登录限流；生产需 HTTPS 与更严格的鉴权。
 - **评测**：目前为脚本化端到端断言，未做准确率基准集；可补充固定 QA 测试集跑准确率。
 

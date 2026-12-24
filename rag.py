@@ -3,9 +3,12 @@
 """指标口径 RAG 系统（对应项目文档 rag.py）
 
 根据意图类型检索上下文，再和对话历史一起组装 prompt 交给大模型：
-- table    -> MySQL 元数据模糊匹配（ods_meta_table_info_dd 表信息 + ods_meta_table_lineage_dd 表血缘），带 表信息/表血缘 的 DDL 说明
-- column   -> MySQL 元数据模糊匹配（ods_meta_columns_info_dd），带 字段信息 的 DDL 说明
+- table    -> MySQL 元数据模糊匹配（ods_meta_table_info_dd 表信息 + ods_meta_table_lineage_dd 表血缘），带 表信息/表血缘 的 DDL 说明；
+              元数据未命中时回退 Doris 向量检索（管理员上传的建表语句文档）
+- column   -> MySQL 元数据模糊匹配（ods_meta_columns_info_dd），带 字段信息 的 DDL 说明；
+              元数据未命中时回退 Doris 向量检索（管理员上传的建表语句文档）
 - document -> embedding + Doris ANN 向量检索（指标口径文档）+ 对话历史 -> LLM 输出 Markdown
+- data     -> Text-to-SQL 数据查询（融合 SQLBot 智能问数）：生成 SQL -> 只读校验 -> MySQL 示例数仓执行 -> LLM 组织回答
 - 其他     -> 固定话术引导用户明确提问
 """
 import json
@@ -24,6 +27,7 @@ import config
 from config import BASE_DIR, DORIS_CONFIG, EMBEDDING_DIM, EMBEDDING_MODEL
 from datasource import search_by_column, search_by_table, search_by_table_lineage
 from doris_vector_search import AuthOptions, DorisVectorClient
+from text_to_sql import history_to_text, query_business_data
 from utils import serialize_for_json
 from vector_build import MysqlConnector
 
@@ -139,6 +143,7 @@ TABLE_PROMPT = (
 - 上游表：列出【表的数据】中查询到的上游表（含库名与分层），没有则写"未查询到上游表"
 - 下游表：列出【表的数据】中查询到的下游表（含库名与分层），没有则写"未查询到下游表"
 - 只依据【表的数据】中的血缘记录回答，严禁编造血缘关系
+- 若【表的数据】是文档检索片段且不含血缘记录，上下游都写"未查询到"，不要根据字段关联（如 category2_id）推测血缘
 
 #### 5️⃣ 表特性补充（如有）
 - 是否分区表
@@ -255,13 +260,48 @@ SELECT ...
 - 语气保持：专业、清晰、克制、友好
 """
 
+DATA_PROMPT = """你是一个专业的数据分析师助手，负责回答【数据查询】相关问题。
+你的回答将直接以 Markdown 形式展示在前端页面，请严格遵守 Markdown 语法与换行规则。
+
+基于以下 SQL 与真实查询结果来回答用户问题：
+【SQL 与查询结果】
+{metric_context}
+
+【对话历史】
+{chat_history}
+
+【用户问题】
+{input}
+
+回答要求（必须遵守）：
+
+#### 查询说明
+- 用一句话说明查了哪张表、用了什么过滤条件
+
+#### SQL 语句
+- 使用 Markdown 代码块（```sql）原样展示【SQL 与查询结果】中的 SQL，不要改动
+- 如果【SQL 与查询结果】显示 SQL 生成或执行失败，直接如实说明失败原因
+
+#### 查询结果
+- 用 Markdown 表格展示查询结果中的关键行（最多 20 行）
+- 若查询结果为空，明确说明"查询结果为空"
+
+#### 结果解读
+- 结合结果给出简明解读（数值的含义、与问题的关系）
+
+**明确禁止：**
+- ❌ 禁止编造【SQL 与查询结果】之外的数字或记录
+- ❌ 若 SQL 执行失败或被安全校验拒绝，必须如实说明，不得猜测结果
+"""
+
 DEFAULT_PROMPT = """请不要进行任何推测或扩展，直接返回以下内容（原样返回）：
 🙂 抱歉，这个问题我暂时无法直接回答。
 目前我主要支持以下几类问题：
 - 📊 表信息查询（如：某张表是做什么的）
 - 🧩 字段信息查询（如：某个字段的业务含义）
 - 📐 指标定义查询（如：指标的口径与计算方式）
-👉 请明确提到 **表名 / 字段名 / 指标名** 后再试一次，我会很乐意帮你一起分析～
+- 📈 数据查询（如：最近7天有多少用户登录 / 昨天的 DAU 是多少）
+👉 请明确提到 **表名 / 字段名 / 指标名** 或具体的统计需求后再试一次，我会很乐意帮你一起分析～
 """
 
 
@@ -373,6 +413,8 @@ class MetricRAGSystem:
             prompt_template = PromptTemplate.from_template(COLUMN_PROMPT)
         elif types == "document":
             prompt_template = PromptTemplate.from_template(DOCUMENT_PROMPT)
+        elif types == "data":
+            prompt_template = PromptTemplate.from_template(DATA_PROMPT)
         else:
             prompt_template = PromptTemplate.from_template(DEFAULT_PROMPT)
         # 基础链
@@ -385,41 +427,55 @@ class MetricRAGSystem:
             history_messages_key="chat_history",
         )
 
+    def search_vector_documents(self, query, top_k=3):
+        """embedding + Doris ANN 向量检索，返回最相似的 top_k 个文档 chunk"""
+        query_vec = TextEmbedding.call(
+            model=EMBEDDING_MODEL,
+            input=query,
+            dimension=EMBEDDING_DIM,
+            api_key=os.getenv("DASHSCOPE_API_KEY"),
+        ).output["embeddings"][0]["embedding"]
+        auth = AuthOptions(
+            host=DORIS_CONFIG["host"],
+            query_port=DORIS_CONFIG["port"],
+            user=DORIS_CONFIG["user"],
+            password=DORIS_CONFIG["password"],
+        )
+        client = DorisVectorClient(database=DORIS_CONFIG["database"], auth_options=auth)
+        try:
+            table = client.open_table("doris_vector_table")
+            return (
+                table.search(query_vec, metric_type="l2_distance")
+                .limit(top_k)
+                .select(["content"])
+                .to_list()
+            )
+        finally:
+            client.close()
+
     def search_metric_definitions(self, query, types="document", kw="metric"):
-        """搜索相关指标定义 / 表字段信息"""
+        """按意图检索上下文：指标口径向量检索 / 表与字段元数据 / 数据查询(Text-to-SQL)"""
         if types == "document":
             if not self.vector_store:
                 return ["未找到相关指标定义"]
-            query_vec = TextEmbedding.call(
-                model=EMBEDDING_MODEL,
-                input=query,
-                dimension=EMBEDDING_DIM,
-                api_key=os.getenv("DASHSCOPE_API_KEY"),
-            ).output["embeddings"][0]["embedding"]
-            auth = AuthOptions(
-                host=DORIS_CONFIG["host"],
-                query_port=DORIS_CONFIG["port"],
-                user=DORIS_CONFIG["user"],
-                password=DORIS_CONFIG["password"],
-            )
-            client = DorisVectorClient(database=DORIS_CONFIG["database"], auth_options=auth)
-            try:
-                table = client.open_table("doris_vector_table")
-                results = (
-                    table.search(query_vec, metric_type="l2_distance")
-                    .limit(3)
-                    .select(["content"])
-                    .to_list()
-                )
-            finally:
-                client.close()
-            return results
+            return self.search_vector_documents(query)
         elif types == "table":
             kw_str = kw.strip()
             table_rows = serialize_for_json(search_by_table(kw_str)) or []
-            return list(table_rows) + format_table_lineage(kw_str)
+            if table_rows:
+                return list(table_rows) + format_table_lineage(kw_str)
+            # MySQL 元数据（data_metadata）没查到时，回退到 Doris 向量检索：
+            # 让管理员上传的建表语句文档（如 fresh_* 电商数仓）也能被表信息查询命中
+            return self.search_vector_documents(query) or ["未找到相关表信息"]
         elif types == "column":
-            return serialize_for_json(search_by_column(kw.strip()))
+            rows = serialize_for_json(search_by_column(kw.strip())) or []
+            if rows:
+                return rows
+            # 同上：字段元数据没查到时回退到上传文档的向量检索
+            return self.search_vector_documents(query) or ["未找到相关字段信息"]
+        elif types == "data":
+            history_text = history_to_text(self.get_history(self.session_id).messages)
+            return query_business_data(query, history_text)
         return ["未找到相关指标定义"]
 
     def query_metric(self, user_query):

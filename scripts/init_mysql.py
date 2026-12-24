@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""初始化 MySQL：建 business_db / data_metadata 两个库、6 张表，并灌入元数据样例数据。
+"""初始化 MySQL：建 business_db / data_metadata / dwd / dws 四个库、9 张表，
+灌入元数据样例数据与示例数仓数据（供「数据查询」意图 Text-to-SQL 执行）。
 
 用法（在项目根目录的终端里）：
     python scripts/init_mysql.py
@@ -15,7 +16,10 @@ sys.path.insert(0, ROOT)  # 保证能 import 到项目根目录的 config.py
 
 from config import DB_CONFIG_META  # noqa: E402
 
-SQL_FILE = os.path.join(ROOT, "sql", "02_mysql_schema.sql")
+SQL_FILES = [
+    os.path.join(ROOT, "sql", "02_mysql_schema.sql"),
+    os.path.join(ROOT, "sql", "03_mysql_warehouse_data.sql"),
+]
 
 EXPECTED_TABLES = {
     "business_db": ["users", "user_conversations", "file_uploads"],
@@ -24,11 +28,16 @@ EXPECTED_TABLES = {
         "ods_meta_columns_info_dd",
         "ods_meta_table_lineage_dd",
     ],
+    "dwd": ["dwd_user_login_di", "dwd_payment_fact_di"],
+    "dws": ["dws_user_behavior_1d"],
 }
 SEED_COUNT = {
-    "ods_meta_table_info_dd": 10,
-    "ods_meta_columns_info_dd": 10,
-    "ods_meta_table_lineage_dd": 10,
+    "data_metadata.ods_meta_table_info_dd": 10,
+    "data_metadata.ods_meta_columns_info_dd": 10,
+    "data_metadata.ods_meta_table_lineage_dd": 10,
+    "dwd.dwd_user_login_di": 24,
+    "dws.dws_user_behavior_1d": 27,
+    "dwd.dwd_payment_fact_di": 15,
 }
 
 
@@ -46,15 +55,17 @@ def main():
     cur = conn.cursor(dictionary=True)
 
     # 1) 执行建库 + 建表 + 灌样例数据 SQL（按分号拆成多条）
-    with open(SQL_FILE, encoding="utf-8") as f:
-        statements = [s.strip() for s in f.read().split(";") if s.strip()]
-    for stmt in statements:
-        cur.execute(stmt)
-        head = " ".join(stmt.split())
-        print("已执行: " + head[:70] + (" ..." if len(head) > 70 else ""))
+    for sql_file in SQL_FILES:
+        print(f"执行 SQL 文件: {os.path.basename(sql_file)}")
+        with open(sql_file, encoding="utf-8") as f:
+            statements = [s.strip() for s in f.read().split(";") if s.strip()]
+        for stmt in statements:
+            cur.execute(stmt)
+            head = " ".join(stmt.split())
+            print("已执行: " + head[:70] + (" ..." if len(head) > 70 else ""))
     conn.commit()
 
-    # 2) 校验：两个库、6 张表都存在
+    # 2) 校验：四个库、9 张表都存在
     cur.execute("SHOW DATABASES")
     dbs = [list(r.values())[0] for r in cur.fetchall()]
     for db, tables in EXPECTED_TABLES.items():
@@ -64,11 +75,11 @@ def main():
         for t in tables:
             check(f"表 {db}.{t} 存在", t in got, "" if t in got else f"现有表: {got}")
 
-    # 3) 校验：三张元数据表各有 10 行样例数据
-    for table, want in SEED_COUNT.items():
-        cur.execute(f"SELECT COUNT(*) AS c FROM data_metadata.`{table}`")
+    # 3) 校验：元数据表各 10 行、示例数仓表行数符合预期
+    for full_name, want in SEED_COUNT.items():
+        cur.execute(f"SELECT COUNT(*) AS c FROM {full_name}")
         got = cur.fetchone()["c"]
-        check(f"{table} 有 {want} 行样例数据", got == want, f"实际 {got} 行")
+        check(f"{full_name} 有 {want} 行样例数据", got == want, f"实际 {got} 行")
 
     # 4) 抽样打印中文，确认没有乱码
     cur.execute(

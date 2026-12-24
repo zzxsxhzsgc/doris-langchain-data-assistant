@@ -53,3 +53,12 @@ DB_CONFIG_META = {
     "database": "data_metadata",
     "port": 3307,
 }
+
+# MySQL 示例数仓（dwd / dws 两个库）：供「数据查询」意图演示 Text-to-SQL 执行，见 sql/03_mysql_warehouse_data.sql
+# 不指定 database：SQL 里用 库名.表名 完整写法（如 dwd.dwd_user_login_di）
+DB_CONFIG_WAREHOUSE = {
+    "host": "127.0.0.1",
+    "user": "root",
+    "password": "123456",
+    "port": 3307,
+}

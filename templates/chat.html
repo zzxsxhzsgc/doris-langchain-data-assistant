@@ -661,7 +661,15 @@
                 });
 
                 if (!response.ok) {
-                    throw new Error('网络响应错误');
+                    // 非 2xx：后端返回的是 JSON（error/detail/content），把真实原因带给用户，而不是笼统的"网络响应错误"
+                    let detail = `HTTP ${response.status}`;
+                    try {
+                        const errData = await response.json();
+                        detail = errData.detail || errData.content || detail;
+                    } catch (e) {
+                        console.log('错误响应不是 JSON:', e);
+                    }
+                    throw new Error(detail);
                 }
 
                 const data = await response.json();
@@ -679,23 +687,8 @@
             } catch (error) {
                 console.error('请求失败:', error);
                 removeTypingIndicator();
-
-                // 检查是否是JSON响应
-                let errorMsg = '抱歉，聊天服务暂时不可用';
-                if (error.response) {
-                    try {
-                        const errorData = await error.response.json();
-                        if (errorData.detail) {
-                            errorMsg += `\n\n技术详情: ${errorData.detail}`;
-                        }
-                    } catch (e) {
-                        console.log('无法解析错误响应:', e);
-                    }
-                } else {
-                    errorMsg += `\n\n网络错误: ${error.message}`;
-                }
-
-                addMessage(errorMsg, false);
+                // fetch 抛出的 Error 没有 axios 的 error.response，真实错误信息在 error.message 里
+                addMessage(`抱歉，聊天服务暂时不可用\n\n错误信息: ${error.message}`, false);
             } finally {
                 userInput.disabled = false;
                 sendBtn.disabled = false;
