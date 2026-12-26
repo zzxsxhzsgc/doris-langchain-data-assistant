@@ -13,6 +13,7 @@
 """
 import json
 import os
+import sys
 
 import dashscope
 from dashscope import TextEmbedding
@@ -33,6 +34,12 @@ from vector_build import MysqlConnector
 
 dashscope.api_key = os.getenv("DASHSCOPE_API_KEY")
 CHAT_HISTORY_DIR = str(BASE_DIR / "data" / "chat_history")
+
+# Windows 控制台默认 GBK，检索内容/模型输出里的特殊符号无法编码时只替换、不抛异常
+try:
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 
 TABLE_DDL = """CREATE TABLE `ods_meta_table_info_dd` (
   `id` bigint NOT NULL COMMENT '主键ID',
@@ -300,7 +307,7 @@ DEFAULT_PROMPT = """请不要进行任何推测或扩展，直接返回以下内
 - 📊 表信息查询（如：某张表是做什么的）
 - 🧩 字段信息查询（如：某个字段的业务含义）
 - 📐 指标定义查询（如：指标的口径与计算方式）
-- 📈 数据查询（如：最近7天有多少用户登录 / 昨天的 DAU 是多少）
+- 📈 数据查询（如：最近7天每天GMV是多少 / 昨天哪个仓履约P90最慢）
 👉 请明确提到 **表名 / 字段名 / 指标名** 或具体的统计需求后再试一次，我会很乐意帮你一起分析～
 """
 

@@ -91,14 +91,14 @@ def main():
     check("GET /chat 返回聊天页面", r.status_code == 200 and "数据智能运营小助手" in r.text)
 
     # 4) 聊天接口（完整 意图识别 -> RAG -> LLM 链路）
-    r = s.post(BASE + "/api/chat", json={"query": "近7天用户总数怎么算？"}, timeout=120)
+    r = s.post(BASE + "/api/chat", json={"query": "支付GMV的指标口径是什么？"}, timeout=120)
     data = r.json() if r.status_code == 200 else {}
     content = data.get("content", "")
     conv_id = data.get("conversation_id")
     print("    聊天回答节选:", content[:80].replace("\n", " "))
     check(
-        "POST /api/chat 返回回答（含『近7天』且已保存对话）",
-        r.status_code == 200 and "近7天" in content and conv_id is not None,
+        "POST /api/chat 返回回答（含『GMV』且已保存对话）",
+        r.status_code == 200 and "GMV" in content and conv_id is not None,
         f"HTTP {r.status_code}",
     )
 

@@ -12,11 +12,19 @@
 """
 import json
 import os
+import sys
 
 from langchain_community.chat_models.tongyi import ChatTongyi
 
 import config  # noqa: F401  触发 .env 加载
 from rag import CHAT_HISTORY_DIR, MetricRAGSystem
+
+# Windows 控制台默认 GBK，模型输出/检索内容里的符号（如特殊减号、emoji）可能无法编码；
+# 只做错误替换，避免 print 抛 UnicodeEncodeError 把正常请求打断。
+try:
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 
 model = ChatTongyi(
     model_name="qwen-flash",
@@ -69,13 +77,13 @@ def build_query_prompt(query: str, history_lines=None) -> str:
      → 意图类型 = 指标定义查询，关键词 = 指标名
 4. 若用户输入中主要关注“最近N天有多少 / 总数是多少 / 每天的趋势 / 统计一下”等（要具体的数值结果）
      → 意图类型 = 数据查询，关键词 = 统计描述
-    注意区分：问“DAU 怎么算”是指标定义查询；问“昨天的 DAU 是多少”是数据查询
+    注意区分：问“支付GMV 怎么算”是指标定义查询；问“昨天的支付GMV 是多少”是数据查询
 5. 若用户输入是省略式追问（如“那昨天呢 / 今天呢 / 换成上个月 / 再看下各渠道”等，本身没提到表名、字段名、指标名）：
      结合【对话历史】里上一轮问题的主题判断意图类型与关键词；
      例如上一轮在查具体数值（多少人、多少条、趋势、留存率等），追问仍然属于 数据查询
 6. 若无法明确判断
      → 意图类型 = 其他，关键词 = default
-【输出格式（严格遵守），仅包括以下两个字段的值，比如 指标定义查询:近7天用户总数 / 数据查询:昨天留存率】
+【输出格式（严格遵守），仅包括以下两个字段的值，比如 指标定义查询:支付GMV / 数据查询:昨天GMV】
   意图类型:关键词
 {history_block}【用户查询】{query}"""
 

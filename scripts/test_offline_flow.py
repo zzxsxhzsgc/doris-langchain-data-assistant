@@ -68,19 +68,23 @@ def main():
     total = conn.cursor.fetchone()[0]
     check("Doris 中该文档向量条数 == chunk 数", total == stats1["chunks"], f"库中 {total} / chunk {stats1['chunks']}")
 
-    # 4) 语义检索验证：问「近7天用户总数怎么计算」
-    r1 = search(conn, "近7天用户总数怎么计算")
-    print("检索1「近7天用户总数怎么计算」top3:")
+    # 4) 语义检索验证：问「支付GMV的指标口径是什么」
+    r1 = search(conn, "支付GMV的指标口径是什么")
+    print("检索1「支付GMV的指标口径是什么」top3:")
     for content, dist in r1:
         print(f"    distance={dist:.4f}  {content[:46].replace(chr(10), ' ')}...")
-    check("检索1 top1 命中『近7天用户总数』段落", "近7天用户总数" in r1[0][0], r1[0][0][:30].replace("\n", " "))
+    check("检索1 top1 命中『支付GMV与净GMV』段落", "支付GMV" in r1[0][0], r1[0][0][:30].replace("\n", " "))
 
-    # 5) 语义检索验证：问「最近30天活跃用户总数的指标定义」
-    r2 = search(conn, "最近30天活跃用户总数的指标定义")
-    print("检索2「最近30天活跃用户总数的指标定义」top3:")
+    # 5) 语义检索验证：问「履约P90和准时率怎么算」
+    r2 = search(conn, "履约P90和准时率怎么算")
+    print("检索2「履约P90和准时率怎么算」top3:")
     for content, dist in r2:
         print(f"    distance={dist:.4f}  {content[:46].replace(chr(10), ' ')}...")
-    check("检索2 top3 含『活跃用户』相关内容", any("活跃用户" in c for c, _ in r2), [c[:14].replace("\n", " ") for c, _ in r2])
+    check(
+        "检索2 top3 含『履约/准时率』相关内容",
+        any("P90" in c or "准时率" in c for c, _ in r2),
+        [c[:14].replace("\n", " ") for c, _ in r2],
+    )
 
     # 6) 按 document_name 删除验证（用一个临时 document_name 插一条，再删掉）
     conn.cursor.execute("DELETE FROM doris_vector_table WHERE document_name = %s", (TMP_DOC,))

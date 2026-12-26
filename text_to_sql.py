@@ -16,69 +16,101 @@ from langchain_community.chat_models.tongyi import ChatTongyi
 
 import config  # noqa: F401  触发 .env 加载
 from config import DB_CONFIG_WAREHOUSE
+from fresh_ads_schema import ddl_for_prompt
 
 # 结果最多展示给模型/用户的行数
 MAX_ROWS = 20
 
-# 可供查询的示例数仓表结构（与 data/knowledge/index_define.md 的指标口径对应）
-WAREHOUSE_DDL = """CREATE TABLE `dwd`.`dwd_user_login_di` (
-  `user_id` bigint NOT NULL COMMENT '用户唯一ID',
-  `login_date` date NOT NULL COMMENT '登录日期',
-  `login_ts` datetime COMMENT '登录时间戳'
-) COMMENT='用户每日登录事实表';
+# 可供查询的数仓表结构：生鲜前置仓数仓 ADS 层 9 张报表（见 fresh_ads_schema.py）
+# 数据由 scripts/load_fresh_ads.py 从 data/fresh_ads_raw/*.tsv 导入 MySQL fresh_ads 库
+WAREHOUSE_DDL = ddl_for_prompt()
 
-CREATE TABLE `dws`.`dws_user_behavior_1d` (
-  `user_id` bigint NOT NULL COMMENT '用户ID',
-  `behavior_cnt` int NOT NULL COMMENT '当日行为次数（浏览、点击、登录等）',
-  `stat_date` date NOT NULL COMMENT '统计日期'
-) COMMENT='用户日行为宽表';
+# 口径与示例 SQL 校准（口径来自生鲜数仓 BI 看板 README；数据范围 2026-11-19 ~ 2026-12-19）
+SQL_EXAMPLES = """-- 近7天 GMV 日趋势（GMV=SUM(gmv_amount)，退款不回冲；净GMV=SUM(net_gmv_amount)）
+SELECT dt,
+       ROUND(SUM(gmv_amount), 2) AS gmv,
+       ROUND(SUM(net_gmv_amount), 2) AS net_gmv
+FROM fresh_ads.ads_trade_gmv_dt
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_trade_gmv_dt), INTERVAL 6 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_trade_gmv_dt)
+GROUP BY dt
+ORDER BY dt;
 
-CREATE TABLE `dwd`.`dwd_payment_fact_di` (
-  `order_id` varchar(32) NOT NULL COMMENT '订单ID',
-  `user_id` bigint NOT NULL COMMENT '用户ID',
-  `pay_date` date NOT NULL COMMENT '支付日期',
-  `pay_status` varchar(16) NOT NULL COMMENT '支付状态：SUCCESS-支付成功，FAILED-支付失败',
-  `pay_amount` decimal(12,2) NOT NULL COMMENT '实付金额（元）',
-  `pay_ts` datetime COMMENT '支付时间'
-) COMMENT='支付事实表';"""
+-- 近7天各仓 GMV 排名（窗口函数 RANK）
+SELECT warehouse_name,
+       ROUND(SUM(gmv_amount), 2) AS gmv,
+       RANK() OVER (ORDER BY SUM(gmv_amount) DESC) AS rnk
+FROM fresh_ads.ads_trade_gmv_dt
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_trade_gmv_dt), INTERVAL 6 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_trade_gmv_dt)
+GROUP BY warehouse_id, warehouse_name
+ORDER BY gmv DESC;
 
-# 口径与示例 SQL 校准（对应 index_define.md，相当于 SQLBot 的「SQL 示例校准」）
-SQL_EXAMPLES = """-- 近7天用户总数
-SELECT COUNT(DISTINCT user_id) AS user_cnt_7d
-FROM dwd.dwd_user_login_di
-WHERE login_date BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE();
+-- 近7天各仓履约时效（P90 按签收单量加权；准时率 = 1 - SUM(超时单)/SUM(签收单)）
+SELECT warehouse_name,
+       ROUND(SUM(p90_total_duration * sign_order_count) / SUM(sign_order_count), 2) AS p90_weighted,
+       ROUND(1 - SUM(timeout_order_count) / SUM(sign_order_count), 4) AS on_time_rate
+FROM fresh_ads.ads_fulfill_timeliness_dt
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_fulfill_timeliness_dt), INTERVAL 6 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_fulfill_timeliness_dt)
+GROUP BY warehouse_id, warehouse_name
+ORDER BY p90_weighted DESC;
 
--- 最近30天活跃用户总数
-SELECT COUNT(DISTINCT user_id) AS active_user_cnt_30d
-FROM dws.dws_user_behavior_1d
-WHERE stat_date BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE()
-  AND behavior_cnt > 0;
+-- 近7天各品类损耗率（损耗率 = SUM(scrap_amount) / SUM(inbound_amount)）
+SELECT category1_name,
+       ROUND(SUM(scrap_amount) / NULLIF(SUM(inbound_amount), 0), 4) AS loss_rate
+FROM fresh_ads.ads_loss_rate_dt
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_loss_rate_dt), INTERVAL 6 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_loss_rate_dt)
+GROUP BY category1_id, category1_name
+ORDER BY loss_rate DESC;
 
--- 日活跃用户数（DAU）
-SELECT COUNT(DISTINCT user_id) AS dau
-FROM dws.dws_user_behavior_1d
-WHERE stat_date = CURDATE() AND behavior_cnt > 0;
+-- 近7天各仓缺货率与周转天数（缺货率 = SUM(out_of_stock_sku_count)/SUM(sku_count)；周转 = SUM(avg_stock_amount)/SUM(out_amount)）
+SELECT warehouse_name,
+       ROUND(SUM(out_of_stock_sku_count) / NULLIF(SUM(sku_count), 0), 4) AS out_of_stock_rate,
+       ROUND(SUM(avg_stock_amount) / NULLIF(SUM(out_amount), 0), 2) AS turnover_days
+FROM fresh_ads.ads_inventory_turnover_dt
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_inventory_turnover_dt), INTERVAL 6 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_inventory_turnover_dt)
+GROUP BY warehouse_id, warehouse_name
+ORDER BY out_of_stock_rate DESC;
 
--- 支付金额（GMV）
-SELECT SUM(pay_amount) AS gmv
-FROM dwd.dwd_payment_fact_di
-WHERE pay_date BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()
-  AND pay_status = 'SUCCESS';"""
+-- 近30天各仓平均综合评分
+SELECT warehouse_name, ROUND(AVG(performance_score), 2) AS avg_score
+FROM fresh_ads.ads_warehouse_performance
+WHERE dt BETWEEN DATE_SUB((SELECT MAX(dt) FROM fresh_ads.ads_warehouse_performance), INTERVAL 29 DAY)
+             AND (SELECT MAX(dt) FROM fresh_ads.ads_warehouse_performance)
+GROUP BY warehouse_id, warehouse_name
+ORDER BY avg_score DESC;"""
 
 SQLGEN_PROMPT = """你是一个 MySQL 数据分析师，负责把用户问题改写成一条可直接执行的 MySQL 查询（只读 SELECT）。
 
-【可用的表结构】
+【可用的表结构（全部在 fresh_ads 库）】
 {ddl}
 
-【口径说明与示例 SQL（请参考其口径与写法）】
+【数据范围与口径说明】
+- 数据日期 dt 为 DATE 类型，范围 2026-11-19 ~ 2026-12-19；所有"最近 N 天 / 今天 / 昨天"都以表里的最新日期为基准：
+  用 (SELECT MAX(dt) FROM fresh_ads.表名) 做锚点，禁止使用 CURDATE()、NOW() 等当前系统时间。
+- GMV = SUM(gmv_amount)（支付成功订单金额，退款不回冲）；净 GMV = SUM(net_gmv_amount)；
+  客单价 = SUM(gmv_amount) / SUM(payment_order_count)（仓级也可用 ads_warehouse_performance.avg_order_amount）；
+- 准时率 = 1 - SUM(timeout_order_count) / SUM(sign_order_count)；多天仓级 P90 时长按签收单量加权：
+  SUM(p90_total_duration * sign_order_count) / SUM(sign_order_count)；
+- 缺货率 = SUM(out_of_stock_sku_count) / SUM(sku_count)；售罄率 = SUM(sold_out_sku_count) / SUM(sku_count)；
+  损耗率 = SUM(scrap_amount) / SUM(inbound_amount)；周转天数 = SUM(avg_stock_amount) / SUM(out_amount)；
+  综合评分 = AVG(performance_score)；
+- ads_trade_funnel_dt 中 warehouse_id 为 NULL 的行是当日汇总行，按仓分析时加 warehouse_id IS NOT NULL；
+- ads_user_retention 的 user_type = 'all' 表示全量用户行。
+
+【口径示例 SQL（请参考其口径、日期锚定与写法）】
 {examples}
 
 【规则】
 1. 只输出一条 MySQL SELECT 语句（可用 WITH），禁止任何写操作（INSERT/UPDATE/DELETE/DROP/ALTER 等）
-2. 表名用「库名.表名」完整写法，如 dwd.dwd_user_login_di
-3. 日期一律相对今天计算：使用 CURDATE() / DATE_SUB(CURDATE(), INTERVAL n DAY) / DATE_FORMAT(...)
-4. 口径约定：「活跃」需 behavior_cnt > 0；「支付成功」需 pay_status = 'SUCCESS'
-5. 聚合列给可读的英文别名；明细查询可能返回很多行时加 LIMIT 50
+2. 表名用「库名.表名」完整写法，如 fresh_ads.ads_trade_gmv_dt
+3. "最近 N 天" = dt 在 [最新日期 - (N-1), 最新日期] 之间；"昨天" = 最新日期 - 1 天
+4. 聚合列给可读的英文别名；日期类问题明确排序（如 ORDER BY dt）；明细查询可能返回很多行时加 LIMIT 50
+5. 取排名前 N 直接用 ORDER BY 指标 LIMIT N；MySQL 不允许在 WHERE/HAVING 中引用窗口函数或 SELECT 别名，
+   若必须先算 RANK 再筛选，请写成子查询：SELECT * FROM (SELECT ..., RANK() OVER (...) AS rnk FROM ... GROUP BY ...) t WHERE rnk <= N
 6. 只输出 SQL 本身，不要任何解释或多余文字
 {history_block}
 【用户问题】{query}"""
@@ -241,5 +273,5 @@ def query_business_data(user_query, history_text=""):
 
 
 if __name__ == "__main__":
-    for line in query_business_data("最近7天一共有多少用户登录过？"):
+    for line in query_business_data("最近7天每天GMV是多少？"):
         print(line)

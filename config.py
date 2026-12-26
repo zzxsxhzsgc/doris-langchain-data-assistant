@@ -3,7 +3,11 @@
 
 目前只有 Doris 的配置；后续阶段会在这里补充 MySQL 配置
 （DB_CONFIG_BUSINESS / DB_CONFIG_META），与项目文档里的 config.py 保持一致。
+
+所有连接参数都支持用环境变量覆盖（.env 也可以，因为下面先 load_dotenv），
+默认值保持本地开发环境不变；服务器部署时在 .env 里写 MYSQL_PORT=3306 等即可。
 """
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -13,6 +17,11 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 BASE_DIR = Path(__file__).resolve().parent
+
+_MYSQL_HOST = os.getenv("MYSQL_HOST", "127.0.0.1")
+_MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3307"))
+_MYSQL_USER = os.getenv("MYSQL_USER", "root")
+_MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "123456")
 
 # ---------- 离线流程（文档向量化）相关配置 ----------
 # 知识库目录：离线流程读取这里的 .md / 上传的文档做向量化
@@ -28,37 +37,38 @@ DEDUP_THRESHOLD = 0.9
 
 # Doris（FE 走 MySQL 协议，端口 9030；root 默认空密码）
 DORIS_CONFIG = {
-    "host": "127.0.0.1",
-    "user": "root",
-    "password": "",
-    "database": "doris_document_db",
-    "port": 9030,
+    "host": os.getenv("DORIS_HOST", "127.0.0.1"),
+    "user": os.getenv("DORIS_USER", "root"),
+    "password": os.getenv("DORIS_PASSWORD", ""),
+    "database": os.getenv("DORIS_DATABASE", "doris_document_db"),
+    "port": int(os.getenv("DORIS_PORT", "9030")),
 }
 
 # MySQL 业务库：用户 / 对话历史 / 文件上传记录
-# 注意：端口是 3307（本机 3306 被系统自带的 MySQL80 服务占用，我们用容器里的 MySQL）
+# 注意：默认端口是 3307（本机 3306 被系统自带的 MySQL80 服务占用，我们用容器里的 MySQL）
 DB_CONFIG_BUSINESS = {
-    "host": "127.0.0.1",
-    "user": "root",
-    "password": "123456",
-    "database": "business_db",
-    "port": 3307,
+    "host": _MYSQL_HOST,
+    "user": _MYSQL_USER,
+    "password": _MYSQL_PASSWORD,
+    "database": os.getenv("MYSQL_DATABASE_BUSINESS", "business_db"),
+    "port": _MYSQL_PORT,
 }
 
 # MySQL 元数据库：表信息 / 字段信息 / 表血缘（模拟 Hive -> MySQL 同步链路的结果）
 DB_CONFIG_META = {
-    "host": "127.0.0.1",
-    "user": "root",
-    "password": "123456",
-    "database": "data_metadata",
-    "port": 3307,
+    "host": _MYSQL_HOST,
+    "user": _MYSQL_USER,
+    "password": _MYSQL_PASSWORD,
+    "database": os.getenv("MYSQL_DATABASE_META", "data_metadata"),
+    "port": _MYSQL_PORT,
 }
 
 # MySQL 示例数仓（dwd / dws 两个库）：供「数据查询」意图演示 Text-to-SQL 执行，见 sql/03_mysql_warehouse_data.sql
-# 不指定 database：SQL 里用 库名.表名 完整写法（如 dwd.dwd_user_login_di）
+# MySQL 示例数仓：不指定 database，SQL 里用 库名.表名 完整写法（如 fresh_ads.ads_trade_gmv_dt）
+# 当前 Text-to-SQL 数据源为生鲜数仓 ADS 9 张表（scripts/load_fresh_ads.py 导入）；旧的 dwd/dws 演示表保留未用
 DB_CONFIG_WAREHOUSE = {
-    "host": "127.0.0.1",
-    "user": "root",
-    "password": "123456",
-    "port": 3307,
+    "host": _MYSQL_HOST,
+    "user": _MYSQL_USER,
+    "password": _MYSQL_PASSWORD,
+    "port": _MYSQL_PORT,
 }

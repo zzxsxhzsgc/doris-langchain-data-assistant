@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """初始化 MySQL：建 business_db / data_metadata / dwd / dws 四个库、9 张表，
-灌入元数据样例数据与示例数仓数据（供「数据查询」意图 Text-to-SQL 执行）。
+灌入元数据样例数据与旧示例数仓数据。
+
+注意：生鲜数仓元数据与 fresh_ads 数据由下面两个脚本另行导入（见 README「从零启动步骤」）：
+    python scripts/sync_metadata_from_sql.py   # 62 张表真实元数据 + 79 条表级血缘
+    python scripts/load_fresh_ads.py           # 9 张 ADS 表 × 31 天（14,871 行）-> fresh_ads 库
 
 用法（在项目根目录的终端里）：
     python scripts/init_mysql.py
@@ -32,9 +36,6 @@ EXPECTED_TABLES = {
     "dws": ["dws_user_behavior_1d"],
 }
 SEED_COUNT = {
-    "data_metadata.ods_meta_table_info_dd": 10,
-    "data_metadata.ods_meta_columns_info_dd": 10,
-    "data_metadata.ods_meta_table_lineage_dd": 10,
     "dwd.dwd_user_login_di": 24,
     "dws.dws_user_behavior_1d": 27,
     "dwd.dwd_payment_fact_di": 15,
@@ -75,11 +76,22 @@ def main():
         for t in tables:
             check(f"表 {db}.{t} 存在", t in got, "" if t in got else f"现有表: {got}")
 
-    # 3) 校验：元数据表各 10 行、示例数仓表行数符合预期
+    # 3) 校验：元数据表非空、旧示例数仓表行数符合预期
+    for full_name in [
+        "data_metadata.ods_meta_table_info_dd",
+        "data_metadata.ods_meta_columns_info_dd",
+        "data_metadata.ods_meta_table_lineage_dd",
+    ]:
+        cur.execute(f"SELECT COUNT(*) AS c FROM {full_name}")
+        got = cur.fetchone()["c"]
+        check(f"{full_name} 非空（如为 10 行样例，请再运行 sync_metadata_from_sql.py）", got >= 1, f"实际 {got} 行")
     for full_name, want in SEED_COUNT.items():
         cur.execute(f"SELECT COUNT(*) AS c FROM {full_name}")
         got = cur.fetchone()["c"]
         check(f"{full_name} 有 {want} 行样例数据", got == want, f"实际 {got} 行")
+    print("提示：如尚未导入生鲜数仓数据，请依次运行：")
+    print("    python scripts/sync_metadata_from_sql.py")
+    print("    python scripts/load_fresh_ads.py")
 
     # 4) 抽样打印中文，确认没有乱码
     cur.execute(

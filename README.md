@@ -2,9 +2,10 @@
 
 一个面向数据团队的自助式智能问答助手：业务方用自然语言提问，系统自动识别意图，
 分别走「表信息查询」「字段信息查询」「指标口径查询」「数据查询（Text-to-SQL，融合 SQLBot 思路）」四条链路，
-基于元数据、向量知识库与示例数仓，由大模型生成 Markdown 回答，解决数仓「找数难、问数繁、答数重」的问题。
+基于生鲜前置仓数仓元数据（sqlglot 解析 62 张表 DDL 与 ETL SQL 生成）、向量知识库与 9 张 ADS 报表真实数据，
+由大模型生成 Markdown 回答，解决数仓「找数难、问数繁、答数重」的问题。
 
-> 技术栈：Apache Doris 4.0.3（ANN 向量索引）+ MySQL 8.0 + Python 3.13 + Flask + LangChain + 阿里云百炼（qwen-flash / text-embedding-v3）+ Prompt 工程 + Docker Compose
+> 技术栈：Apache Doris 4.0.3（ANN 向量索引）+ MySQL 8.0 + Python 3.13 + Flask + LangChain + sqlglot + 阿里云百炼（qwen-flash / text-embedding-v3）+ Prompt 工程 + Docker Compose
 
 ---
 
@@ -17,7 +18,7 @@
   - **字段信息查询**：某个字段是什么含义、什么类型？
   - **指标口径查询**：某个指标怎么定义、怎么算（给 SQL 示例）？
   - **数据查询**（融合 SQLBot 智能问数）：最近 7 天有多少用户登录？今天支付成功总金额是多少？（Text-to-SQL 生成 SQL → 只读校验 → 示例数仓执行 → 结果表格）
-- 效果指标（项目文档口径）：问答准确率 85%+，单名数据开发平均每月节省约 10 小时答疑时间。
+- 自建 25 题回归评测集（`eval/questions.jsonl`，覆盖找表/找字段/指标口径/数据查询/其他），当前基线：意图准确率 25/25、找表命中 6/6、找字段命中 4/4、指标口径 Hit@3 4/4、Text-to-SQL 执行准确率 10/10（详见「13. 评测基线」与 `eval/report.md`）。该评测集以直问句为主，只作回归基线，不代表开放场景的准确率。
 
 ## 2. 总体架构（离线 + 在线两条流程）
 
@@ -34,7 +35,7 @@
      ├─ 表信息查询   ──▶ MySQL ods_meta_table_info_dd 按表名/描述 LIKE 匹配 + ods_meta_table_lineage_dd 查上下游血缘
      ├─ 列信息查询   ──▶ MySQL data_metadata.ods_meta_columns_info_dd 按字段名/描述 LIKE 模糊匹配
      ├─ 指标定义查询 ──▶ 查询向量化 ──▶ Doris ANN 近似检索 top3 ──▶ 组装上下文 + 知识库 + 对话历史 ──▶ qwen-flash ──▶ Markdown 回答
-     ├─ 数据查询     ──▶ qwen-flash Text-to-SQL（DDL + 口径示例 SQL + 对话历史）──▶ 只读校验 ──▶ MySQL 示例数仓(dwd/dws)执行 ──▶ 结果表 + qwen-flash ──▶ Markdown 回答
+     ├─ 数据查询     ──▶ qwen-flash Text-to-SQL（9 张 ADS 表 DDL + 口径示例 SQL + 对话历史）──▶ 只读校验 ──▶ MySQL fresh_ads（31 天，14,871 行）执行 ──▶ 结果表 + qwen-flash ──▶ Markdown 回答
      └─ 其他        ──▶ 返回固定引导话术（提示明确说表名/字段名/指标名）
  回答保存到 MySQL user_conversations，可点赞/打星评价
                         └──────────────────────────────────────────────────────────────────────────────────────┘
@@ -78,21 +79,27 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 - `user_conversations`：id、user_id（外键）、query、response、created_at、user_rating、user_liked、rated_at
 - `file_uploads`：id、filename（磁盘唯一名）、original_name、uploaded_by、file_size、upload_time
 
-### 3.3 MySQL `data_metadata`（模拟 Hive -> MySQL 元数据同步链路的结果，各 10 行样例数据）
+### 3.3 MySQL `data_metadata`（生鲜前置仓数仓真实元数据快照，dt=20261226；由 `scripts/sync_metadata_from_sql.py` 生成）
 
-- `ods_meta_table_info_dd`：表信息全量表（表名/库名/分层 ODS-DWD-DWS-ADS/描述/存储大小/访问次数/是否冷表等 27 列，主键 (id, dt)）
-- `ods_meta_columns_info_dd`：字段信息全量表（表名/字段名/类型/描述/是否分区字段等 14 列）
-- `ods_meta_table_lineage_dd`：表血缘全量表（上游表 -> 下游表，lineage_type 1=下游/-1=上游，16 列）
+- `ods_meta_table_info_dd`：表信息全量表（27 列，主键 (id, dt)），当前 62 张表（ODS 24 / DIM 7 / DWD 13 / DWS 9 / ADS 9）
+- `ods_meta_columns_info_dd`：字段信息全量表（14 列），当前 627 个字段（565 个业务字段 + 62 个分区字段 dt）
+- `ods_meta_table_lineage_dd`：表级血缘全量表（16 列；source -> target，lineage_type=1），当前 79 条边（覆盖 35 张下游表）
 
-样例表包括 `dwd_user_login_di`（用户每日登录事实表）、`dws_user_behavior_1d`（用户日行为宽表）、
-`ads_user_summary_dm`、`dwd_payment_fact_di`、`ods_log_raw_dd` 等 10 张。
+来源：`data/fresh_warehouse_sql/`（从生鲜前置仓离线数仓复制的 2 份建表 DDL + 5 份 DWD/DIM/DWS/ADS 的 INSERT SQL）。
+`sync_metadata_from_sql.py` 用 sqlglot（dialect=hive）解析：DDL 抽表/字段/注释/分区列；`INSERT OVERWRITE ... SELECT ... FROM/JOIN`
+抽表级血缘（CTE 名不算物理表）。写库前会把旧数据备份到 `data/metadata_backup_<dt>_<ts>.json`。
+（`sql/02_mysql_schema.sql` 里的旧 10 张样例表仍保留，仅作为初始化时的占位；`datasource.py` 查询时固定取 `MAX(dt)` 最新快照。）
 
-### 3.4 MySQL 示例数仓 `dwd` / `dws`（`sql/03_mysql_warehouse_data.sql`）
+### 3.4 MySQL `fresh_ads`（生鲜前置仓数仓 ADS 层 9 张报表 × 31 天，Text-to-SQL 执行库）
 
-「数据查询」意图的 Text-to-SQL 执行库（融合 SQLBot 智能问数思路）：
-`dwd.dwd_user_login_di`（24 行）、`dws.dws_user_behavior_1d`（27 行）、`dwd.dwd_payment_fact_di`（15 行）。
-日期基于 `CURDATE()` 动态生成（初始化时刷新），保证「今天 / 近7天 / 近30天」等口径随时可查；
-数据与 `index_define.md` 的指标口径一致（如近 7 天去重登录用户 = 6、今天 DAU = 2、今天支付成功金额 = 398.50）。
+`scripts/load_fresh_ads.py` 读取 `data/fresh_ads_raw/*.tsv`（279 个文件，来自生鲜数仓 BI 看板导出的 Hive ADS 明细），
+在 MySQL 建 `fresh_ads` 库 9 张表并灌入 **14,871 行**（数据日期 2026-11-19 ~ 2026-12-19）：
+`ads_trade_gmv_dt`（2,893）、`ads_fulfill_timeliness_dt`（620）、`ads_inventory_turnover_dt`（3,720）、
+`ads_loss_rate_dt`（3,720）、`ads_trade_funnel_dt`（651）、`ads_user_retention`（31）、
+`ads_trade_refund_rate`（758）、`ads_item_category_top`（1,858）、`ads_warehouse_performance`（620）。
+表结构/注释/索引定义在根目录 `fresh_ads_schema.py`（建表脚本与 Text-to-SQL 的 DDL prompt 共用）。
+表之间可按 `warehouse_id` / `category1_id` / `dt` 关联；旧的 `dwd` / `dws` 3 张演示表仍在（`sql/03_mysql_warehouse_data.sql`），
+但 Text-to-SQL 已切换到 `fresh_ads`。
 
 ## 4. 离线流程（文档向量化）
 
@@ -100,16 +107,19 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 
 1. **保存文件**：允许扩展名 txt/md/pdf/doc/docx/json/csv/xlsx；文件保存为 `data/knowledge/<uuid>_<安全文件名>`
    （中文名经 `secure_filename` 会丢字符，代码自动补回扩展名；离线向量化只读取 `.md` 文件）。
-2. **切分**（`vector_build.build_vector`）：读取知识库目录下所有 `.md`，
+2. **切分**（`vector_build.build_vector`）：读取 `document_name` 对应的单个 `.md` 文件（不是整个目录），
    `RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50, separators=["# ", "\n\n", "\n", "。"])`。
 3. **embedding**：每个 chunk 调用百炼 `text-embedding-v3`，`dimension=512`，得到 512 维向量。
 4. **余弦相似度去重**（`MysqlConnector.data_opt_add`）：
-   取出 Doris 已有向量（nu 单位化），新 chunk 与「库中已有 + 本批已接受」逐条算余弦相似度，
+   取出 Doris 已有向量（单位化），新 chunk 与「库中已有 + 本批已接受」逐条算余弦相似度，
    `> DEDUP_THRESHOLD(0.9)` 判为重复跳过，否则插入 `doris_vector_table`；返回 `{chunks, inserted, duplicates}`。
 5. **删除**（`data_opt_delete`）：按 `document_name` 精确匹配删除该文档全部向量（Doris DELETE 的 WHERE 只支持等值/IN 等谓词，不支持 LIKE）。
 
-内置知识库：`data/knowledge/index_define.md`，收录 6 个指标口径（近7天用户总数、最近30天活跃用户总数、
-日活跃用户数 DAU、人均行为次数、支付订单数、支付金额 GMV），切分后 6 个 chunk 已写入 Doris。
+说明：`build_vector(document_name)` 只处理 `document_name` 对应的单个 `.md` 文件（已修复旧版读取整个知识库目录、
+把其它文档 chunk 错标到当前文档名下、导致上传/删除一个文档影响其它文档向量的缺陷）。
+
+内置知识库：`data/knowledge/index_define.md`，收录生鲜前置仓数仓 6 组指标口径（支付GMV与净GMV、履约时效P90与准时率、
+缺货率与售罄率、损耗率、库存周转天数、前置仓综合评分），切分后 16 个 chunk 已写入 Doris。
 `index_define.md` 在后台被设为受保护文件，不能删除。
 
 ## 5. 在线流程（意图识别 + RAG）
@@ -123,13 +133,13 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 2. **检索上下文**（`MetricRAGSystem.search_metric_definitions`）：
    - `document`：把用户问题 embedding（512 维）-> `DorisVectorClient` 走 9030 端口执行
      `l2_distance_approximate(embedding, [...]) ORDER BY distance LIMIT 3`，取 top3 chunk 的 content；
-   - `table`：`datasource.search_by_table(kw)` -> `WHERE table_name LIKE %kw% OR comment LIKE %kw%`，
-     并调用 `datasource.search_by_table_lineage(kw)` 查上下游血缘，格式化为「上游表 库.表（层） → 下游表 库.表（层）」一并作为上下文；
-     元数据表（data_metadata）未命中时回退到 `search_vector_documents(query)`（Doris 向量检索，可命中管理员上传的建表语句文档）；
-   - `column`：`datasource.search_by_column(kw)` -> `WHERE column_name LIKE %kw% OR column_desc LIKE %kw%`；
+   - `table`：`datasource.search_by_table(kw)` -> 在最新元数据快照（`dt = MAX(dt)`）上做 `table_name LIKE %kw% OR comment LIKE %kw%`，
+     并调用 `datasource.search_by_table_lineage(kw)` 查一跳上下游血缘（79 条表级边），格式化为「上游表 库.表（层） → 下游表 库.表（层）」一并作为上下文；
+     元数据表（data_metadata）未命中时回退到 `search_vector_documents(query)`（Doris 向量检索，可命中管理员上传的文档）；
+   - `column`：`datasource.search_by_column(kw)` -> 在最新快照上做 `column_name LIKE %kw% OR column_desc LIKE %kw%`；
      元数据未命中时同样回退到 Doris 向量检索；
-   - `data`：融合 SQLBot 智能问数（`text_to_sql.py`）：qwen-flash 按「表结构 DDL + 口径示例 SQL 校准 + 最近 5 条对话历史」生成 MySQL `SELECT` ->
-     `is_safe_select` 只读安全校验（仅允许单条 SELECT/WITH，拒绝写操作与多语句）-> 在 MySQL 示例数仓（dwd/dws）执行
+   - `data`：融合 SQLBot 智能问数（`text_to_sql.py`）：qwen-flash 按「`fresh_ads` 9 张表的 DDL + 生鲜口径示例 SQL（6 条，日期以 `MAX(dt)` 锚定）+ 最近 5 条对话消息」生成 MySQL `SELECT` ->
+     `is_safe_select` 只读安全校验（仅允许单条 SELECT/WITH，拒绝写操作与多语句）-> 在 MySQL `fresh_ads` 库执行（9 张 ADS 表 × 31 天，14,871 行）
      （执行报错会把错误反馈给模型修正一次）-> 得到「SQL + Markdown 结果表」上下文；
    - `default`：固定话术。
 3. **组装 Prompt + 对话历史**（`rag.py`）：按类型选模板（表/字段/指标/数据查询/默认各一套），
@@ -172,13 +182,19 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 ├── config.py                     # 全部配置：Doris/MySQL 连接、知识库目录、切分参数、embedding 模型/维度、去重阈值 0.9
 ├── sql/01_create_doris_vector_table.sql   # Doris 向量表 DDL
 ├── sql/02_mysql_schema.sql                # business_db + data_metadata 建库建表 + 元数据样例数据
-├── sql/03_mysql_warehouse_data.sql        # dwd/dws 示例数仓（数据查询 Text-to-SQL 的执行库，日期基于 CURDATE() 动态生成）
-├── data/knowledge/index_define.md         # 知识库：6 个指标口径
+├── sql/03_mysql_warehouse_data.sql        # 旧 dwd/dws 演示表（保留，已不作为 Text-to-SQL 数据源；当前使用 fresh_ads）
+├── data/knowledge/index_define.md         # 知识库：生鲜数仓 6 组指标口径（16 个 chunk）
+├── data/fresh_warehouse_sql/              # 生鲜数仓 DDL + DWD/DIM/DWS/ADS ETL SQL（sqlglot 解析元数据/血缘的输入）
+├── data/fresh_ads_raw/                    # 生鲜数仓 9 张 ADS 表 × 31 天 TSV（279 个文件，14,871 行）
+├── eval/questions.jsonl                   # 25 题评测集（找表/找字段/指标口径/数据查询/其他）
+├── eval/run_eval.py                       # 评测脚本（意图准确率 / 命中率 / Text-to-SQL 执行准确率）
+├── eval/report.md                         # 最近一次评测基线报告
 ├── data/chat_history/                     # 对话历史 json（运行时生成）
-├── vector_build.py               # 离线流程：build_vector / MysqlConnector(data_opt_add/delete/select)
+├── vector_build.py               # 离线流程：build_vector(单文档) / MysqlConnector(data_opt_add/delete/select)
 ├── doris_vector_search.py        # 自研轻量 Doris 向量检索封装（AuthOptions / DorisVectorClient / .search().limit().select().to_list()）
-├── datasource.py                 # MySQL 元数据查询：search_by_table / search_by_column / search_by_table_lineage
-├── text_to_sql.py                # 数据查询：Text-to-SQL 生成 + 只读安全校验 + MySQL 示例数仓执行（融合 SQLBot 思路）
+├── datasource.py                 # MySQL 元数据查询（取 MAX(dt) 最新快照）：search_by_table / search_by_column / search_by_table_lineage
+├── fresh_ads_schema.py           # 生鲜数仓 ADS 9 张表的 MySQL 表结构定义（建表脚本与 Text-to-SQL DDL 共用）
+├── text_to_sql.py                # 数据查询：Text-to-SQL 生成 + 只读安全校验 + MySQL fresh_ads 执行（融合 SQLBot 思路）
 ├── utils.py                      # Decimal/datetime JSON 序列化
 ├── rag.py                        # 三套 Prompt 模板 + 对话历史 + MetricRAGSystem.query_metric
 ├── intent_recognition.py         # 意图识别 Prompt + 解析 + 分派
@@ -188,7 +204,9 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 └── scripts/
     ├── init_doris.py             # 建 Doris 向量表 + 校验（8 项）
     ├── test_doris_vector.py      # 3 条测试向量写入 + l2_distance_approximate 检索（5 项）
-    ├── init_mysql.py             # 建 MySQL 四库 9 表（含示例数仓）+ 校验（19 项）
+    ├── init_mysql.py             # 建 MySQL 库表 + 旧样例数据
+    ├── sync_metadata_from_sql.py # sqlglot 解析生鲜数仓 DDL/ETL -> data_metadata 三张表（先备份再替换）
+    ├── load_fresh_ads.py         # 生鲜数仓 9 张 ADS 表 × 31 天 TSV -> MySQL fresh_ads 库
     ├── test_dashscope.py         # 验证 API Key / qwen-flash / text-embedding-v3（3 项）
     ├── test_offline_flow.py      # 离线流程验证（8 项）
     ├── test_online_flow.py       # 在线流程验证（15 项，含数据查询/血缘/上下文追问，真模型调用）
@@ -206,9 +224,12 @@ docker compose -f docker-compose-mysql.yaml up -d
 python -m pip install -r requirements.txt
 # 3) 在项目根目录 .env 写入 DASHSCOPE_API_KEY=sk-你的百炼Key（阿里云百炼控制台 API-KEY 管理页复制，35 位）
 # 4) 初始化
-python scripts/init_doris.py        # 建 Doris 库表 + 校验
-python scripts/init_mysql.py        # 建 MySQL 四库九表 + 元数据/示例数仓样例
-python scripts/test_offline_flow.py # 知识库文档向量化写 Doris + 检索验证
+python scripts/init_doris.py              # 建 Doris 库表 + 校验
+python scripts/init_mysql.py              # 建 MySQL 库表 + 旧样例数据
+python scripts/sync_metadata_from_sql.py  # 解析生鲜数仓 SQL -> 62 表 / 627 字段 / 79 条表级血缘（先备份旧元数据）
+python scripts/load_fresh_ads.py          # 生鲜数仓 9 张 ADS 表 × 31 天（14,871 行）-> MySQL fresh_ads 库
+python scripts/test_offline_flow.py       # 知识库文档向量化写 Doris + 检索验证
+python eval/run_eval.py                   # 可选：跑 25 题评测基线，输出 eval/report.md
 # 5) 启动 Web
 python app.py                       # http://127.0.0.1:5000
 ```
@@ -231,10 +252,12 @@ python app.py                       # http://127.0.0.1:5000
 |---|---|---|
 | `scripts/init_doris.py` | FE/BE 存活、版本 4.0.x、表存在、ANN 索引 dim=512/hnsw/l2_distance | 8/8 |
 | `scripts/test_doris_vector.py` | A=[1,0..] C=归一化[0.99,0.1..] B=[0,1..]，查询 A 距离 0 / 0.100626 / 1.414214 | 5/5 |
-| `scripts/init_mysql.py` | 4 库 9 表、3 张元数据表各 10 行 + 示例数仓 24/27/15 行、中文正常 | 19/19 |
+| `scripts/init_mysql.py` | 4 库 9 表、元数据表非空 + 旧示例数仓 24/27/15 行、中文正常 | 通过 |
 | `scripts/test_dashscope.py` | Key 格式 & 长度 35、qwen-flash 可用、embedding 512 维 | 3/3 |
-| `scripts/test_offline_flow.py` | 第 1 次 6 chunk 入库；第 2 次 6 条全部判重 0 插入；两个语义问题检索命中；按文档删除 | 8/8 |
-| `scripts/test_online_flow.py` | 意图解析单测；表/字段/血缘模糊匹配单测；Text-to-SQL 解析与只读安全校验单测；示例数仓近7天登录用户=6；5 条端到端链路（表/字段/指标/数据查询/其他）+ 表血缘问答 + 上下文追问（那昨天呢）+ 对话历史落盘 | 15/15 |
+| `scripts/sync_metadata_from_sql.py --dry-run` | sqlglot 解析 62 张表 DDL、36 条 INSERT；输出 627 字段、79 条唯一边；0 条解析失败 | 通过 |
+| `scripts/test_offline_flow.py` | index_define.md 16 chunk 判重（第 2 次 0 插入）；「支付GMV指标口径」「履约P90和准时率」检索命中；按文档删除 | 8/8 |
+| `scripts/test_online_flow.py` | 意图解析单测；新元数据表/字段/血缘模糊匹配；Text-to-SQL 解析与只读安全校验；fresh_ads 近7天 GMV=124360.76；5 条端到端链路（表/字段/指标/数据查询/其他）+ 表血缘问答 + 上下文追问（那昨天呢）+ 对话历史落盘 | 15/15 |
+| `eval/run_eval.py` | 25 题评测集：意图准确率 100%、找表 6/6、找字段 4/4、指标口径 Hit@3 4/4、Text-to-SQL Valid SQL 100% / 执行准确率 10/10 | 基线 |
 | `scripts/test_web_flow.py` | 未登录跳转/登录/聊天/评价/权限拦截/管理员后台/上传→向量化→下载→删除清向量/知识库保护 | 16/16 |
 
 ## 10. 关键设计点
@@ -242,16 +265,19 @@ python app.py                       # http://127.0.0.1:5000
 1. **为什么向量检索用 Doris 而不是 Milvus / OpenSearch / Chroma**：
    BI 平台本来就在 Doris 上，直接复用同一套数据和 SQL 能力，避免引入独立向量数据库带来的数据同步与运维成本；
    Doris 4.x 原生支持 ANN 索引（HNSW、L2），OLAP 查询和向量检索放一起做。
-2. **去重阈值怎么定**（最大挑战）：阈值太高（0.9）知识冗余、太低（0.7）误杀业务口径；
-   做法是抽样真实数据人工标注、在 0.75/0.8/0.85 下对比误杀率与去重率取平衡（约 0.8）。
-   代码里 `DEDUP_THRESHOLD` 目前是 0.9（沿用文档源码），后续可补一次阈值对比实验校准。
+2. **去重阈值**：当前 `DEDUP_THRESHOLD = 0.9`（`config.py`），尚未做系统的阈值对比实验；
+   后续计划抽样标注相似/不相似 pair，在 0.75~0.9 之间对比去重率与误杀率后再调整。
 3. **分类路由而非全走向量**：表/字段信息是结构化元数据，走 MySQL LIKE 精确便宜；
    指标口径是长文本知识，走 embedding + 向量检索 + RAG。
 4. **防幻觉**：把检索内容作为「已知信息」塞进 prompt；要求固定 Markdown 结构、不存在时明确说未收录；
    default 分支只回引导话术不做推断；多轮只带最近 5 条历史。
 5. **融合 SQLBot 智能问数（Text-to-SQL）**：意图识别多一类「数据查询」；SQL 生成带表结构 DDL + 口径示例 SQL 校准 + 最近对话历史；
    执行前做只读安全校验（仅单条 SELECT/WITH、关键字黑名单、无 LIMIT 自动补上限）；执行报错回灌模型修正一次；
-   回答只引用真实查询结果，禁止编造数字。
+   回答只引用真实查询结果，禁止编造数字。数据源为生鲜数仓 9 张 ADS 报表（31 天，14,871 行），「最近 N 天」统一以表内 `MAX(dt)` 为锚点（不用 `CURDATE()`）。
+6. **元数据与血缘自动解析**：`scripts/sync_metadata_from_sql.py` 用 sqlglot 解析生鲜数仓 DDL 与 ETL SQL，
+   生成 62 张表 / 627 个字段元数据与 79 条表级血缘边，替代手写样例；`datasource.py` 固定取最新 `dt` 快照查询。
+7. **评测基线**：`eval/run_eval.py` 用 25 题自建回归集分别测意图、找表/字段、指标检索与 Text-to-SQL 执行准确率，
+   报告写入 `eval/report.md`；当前题目以直问句为主，只作回归基线。
 6. **Prompt 工程要点**：说清楚要什么、固定输出格式、给示例、注入数据上下文、限制乱编、拆步骤、控制风格、模板+动态数据。
 7. **工程适配（Windows/国内环境）**：Docker 镜像源 `docker.1ms.run`；MySQL 容器改用 3307；
    `.env` + python-dotenv 管 Key；自写 `doris_vector_search.py` 替代会把 `mysql-connector-python` 覆盖坏的第三方包；
@@ -260,16 +286,32 @@ python app.py                       # http://127.0.0.1:5000
 ## 11. 已知局限与可优化方向
 
 - **去重是 Python 逐条余弦计算**（O(新chunk × 库中向量数)）：数据量大时慢，可改为 numpy 批量矩阵运算 / 分批 / 借助 Doris ANN 查询候选再判重。
-- **build_vector 每次读取全部 .md 重新切分 embedding**：可改为只处理本次上传的文件；非 .md 上传（pdf/docx/txt）目前不会真正向量化，需接对应解析器（python-docx / PyPDF 等）。
+- **非 .md 上传**（pdf/docx/txt）目前不会真正向量化，需接对应解析器（python-docx / PyPDF 等）。
 - **load_vector 一次性把全表向量读进内存**（仅用于判断是否为空），可精简；`get_history` 文件历史为单机文件，可换 Redis/MySQL。
 - **同步调用大模型**：一次问答数秒，无流式输出；可改 SSE 流式、加缓存和并发。
-- **数据时效**：元数据表有 dt 分区字段，模糊查询未按最新 dt 过滤，真实同步场景需加 `WHERE dt = 最新业务日期`。
-- **数据查询只面向 3 张示例数仓表**：未做表/行级权限与查询超时，SQL 校验是正则 + 关键字黑名单（生产可换 sqlglot 做 AST 解析 + 只读数据库账号）。
+- **血缘是表级、一跳**：由 `INSERT ... SELECT ... FROM/JOIN` 解析得到 79 条边，未做列级血缘与多跳图遍历；元数据/血缘来自 SQL 解析，不含真实 Hive Metastore 同步。
+- **检索仍是意图路由 + 单路检索**：表/字段用 MySQL LIKE（未建全文索引），指标用 Doris 向量 top-3；没有多路召回、RRF 融合与精排。
+- **Text-to-SQL 只读校验是正则 + 关键字黑名单**（未上 sqlglot AST 校验与表白名单），数据源只有 MySQL `fresh_ads` 9 张表，未做表/行级权限与查询超时。
+- **评测集是 25 题小型回归基线**：题目以含表名/字段名的直问句为主，缺少同义改写、跨表描述与复杂多跳题；数据查询题与 prompt 示例口径接近，100% 不代表开放场景准确率。
 - **安全**：Flask `secret_key`、session 默认配置、无 CSRF/登录限流；生产需 HTTPS 与更严格的鉴权。
-- **评测**：目前为脚本化端到端断言，未做准确率基准集；可补充固定 QA 测试集跑准确率。
 
 ## 12. 成本
 
 - qwen-flash：输入 0.15 元/百万 Token，输出 1.5 元/百万 Token（0-128K 档）；无免费额度。
 - text-embedding-v3：约 0.5~0.7 元/百万 Token。
 - 单次问答约 0.001~0.003 元；整个项目全部验证脚本跑完约 1 元以内（账户充值 10 元足够）。
+
+## 13. 评测基线（2026-12-26）
+
+评测脚本：`python eval/run_eval.py`（题目见 `eval/questions.jsonl`，完整报告见 `eval/report.md`）。
+
+| 类别 | 题数 | 意图准确率 | 任务成功率 | 平均耗时(s) |
+|---|---|---|---|---|
+| 找表 | 6 | 100% | 100%（6/6） | 0.44 |
+| 找字段 | 4 | 100% | 100%（4/4） | 0.34 |
+| 指标口径 | 4 | 100% | 100%（4/4，Hit@3） | 0.66 |
+| 数据查询 | 10 | 100% | 100%（Valid SQL 10/10，执行准确率 10/10，其中 1 题执行报错经自修正后通过） | 1.67 |
+| 其他 | 1 | 100% | 100% | 0.27 |
+
+> 说明：这是自建小型回归基线，找表/找字段题大多直接包含表名/字段名，数据查询题与示例口径接近，结果偏高；后续补检索评测时应加入同义改写、业务描述找表和复杂多表/窗口函数题。
+> 评测过程中出现过 1 个 bad case：模型在 `HAVING rnk <= 5` 中引用窗口函数别名 `rnk`，MySQL 报错 3594；已在 SQL 生成 prompt 里补充「TopN 直接 ORDER BY ... LIMIT N，或写成子查询」规则，并让评测脚本与在线链路一样包含「执行报错回灌模型修正一次」，复测通过。

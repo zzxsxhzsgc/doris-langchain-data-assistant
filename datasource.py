@@ -92,8 +92,9 @@ def search_by_table(keyword: str):
                        table_creator_name, comment, table_type, storage_location,
                        storage_size_mb, visit_count, create_time, is_deleted
                 FROM ods_meta_table_info_dd
-                WHERE table_name LIKE %s
-                OR comment LIKE %s
+                WHERE (table_name LIKE %s
+                       OR comment LIKE %s)
+                  AND dt = (SELECT MAX(dt) FROM ods_meta_table_info_dd)
                 ORDER BY table_name
             """
             params = (f"%{keyword}%", f"%{keyword}%")
@@ -109,8 +110,9 @@ def search_by_table_lineage(keyword: str):
         if db.connect():
             query = """
                 SELECT * FROM ods_meta_table_lineage_dd
-                WHERE source_table_name LIKE %s
-                OR target_table_name LIKE %s
+                WHERE (source_table_name LIKE %s
+                       OR target_table_name LIKE %s)
+                  AND dt = (SELECT MAX(dt) FROM ods_meta_table_lineage_dd)
                 ORDER BY source_table_name, target_table_name
             """
             params = (f"%{keyword}%", f"%{keyword}%")
@@ -126,8 +128,9 @@ def search_by_column(keyword: str):
         if db.connect():
             query = """
                 SELECT * FROM ods_meta_columns_info_dd
-                WHERE column_name LIKE %s
-                or column_desc LIKE %s
+                WHERE (column_name LIKE %s
+                       OR column_desc LIKE %s)
+                  AND dt = (SELECT MAX(dt) FROM ods_meta_columns_info_dd)
                 ORDER BY column_name
             """
             params = (f"%{keyword}%", f"%{keyword}%")

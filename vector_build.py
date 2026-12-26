@@ -71,16 +71,22 @@ def embed_text(text):
 
 
 def build_vector(document_name):
-    """读取知识库目录下所有 .md 文件 -> 切分 -> embedding
+    """读取知识库目录下指定的单个 .md 文件 -> 切分 -> embedding
 
+    document_name 是 knowledge 目录下的文件名（内置知识库为 index_define.md，
+    上传文档为 <uuid>_<文件名>.md）。只处理这一个文件，避免上传/重建一个文档时
+    把其它文档重复向量化，也避免把其它文档的 chunk 错标成当前文档。
     返回 [(document_name, chunk, embedding_str), ...]
     """
-    documents = []
-    for filename in sorted(os.listdir(KNOWLEDGE_DIR)):
-        if filename.endswith(".md") and not filename.startswith("."):
-            file_path = os.path.join(KNOWLEDGE_DIR, filename)
-            with open(file_path, encoding="utf-8") as f:
-                documents.append(f.read())
+    if not document_name or os.path.basename(document_name) != document_name:
+        raise ValueError(f"非法的 document_name: {document_name!r}")
+    file_path = os.path.join(KNOWLEDGE_DIR, document_name)
+    if not document_name.endswith(".md"):
+        raise ValueError(f"仅支持 .md 文件: {document_name}")
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"知识库文件不存在: {file_path}")
+    with open(file_path, encoding="utf-8") as f:
+        doc = f.read()
 
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
@@ -88,9 +94,7 @@ def build_vector(document_name):
         separators=["# ", "\n\n", "\n", "。"],
         length_function=len,
     )
-    chunks = []
-    for doc in documents:
-        chunks.extend(text_splitter.split_text(doc))
+    chunks = text_splitter.split_text(doc)
 
     embeddings_data = []
     for chunk in chunks:

@@ -1,0 +1,2 @@
+ads_user_retention.user_type	ads_user_retention.new_user_count	ads_user_retention.retention_1d_count	ads_user_retention.retention_7d_count	ads_user_retention.retention_1d_rate	ads_user_retention.retention_7d_rate	ads_user_retention.back_user_count	ads_user_retention.dt
+all	0	0	0	NULL	0.0000	0	2026-12-03
