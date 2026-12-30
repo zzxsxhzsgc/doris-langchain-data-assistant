@@ -24,7 +24,7 @@
 
 ```
                         ┌────────────────────────────── 离线流程（管理员在后台触发） ──────────────────────────────┐
- 管理员上传 .md 文档 ──▶ /api/upload ──▶ data/knowledge/ 保存文件 ──▶ build_vector() 切分(500/50)
+ 管理员上传多种格式文档 ──▶ /api/upload ──▶ data/knowledge/ 保存文件 ──▶ document_parser 解析文本 ──▶ build_vector() 切分(500/50)
                        ──▶ text-embedding-v3 生成 512 维向量 ──▶ 与 Doris 已有向量比余弦相似度（>0.9 判重跳过）
                        ──▶ 不重复的写入 doris_vector_table（HNSW ANN 索引，L2 距离）
  删除文档 ──▶ /api/delete/<filename> ──▶ 删文件 + 按 document_name 删除 Doris 中该文档全部向量
@@ -105,18 +105,29 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 
 入口：管理员在 `/admin` 上传文档（`/api/upload`）自动触发；也可用 `python scripts/test_offline_flow.py` 验证。
 
-1. **保存文件**：允许扩展名 txt/md/pdf/doc/docx/json/csv/xlsx；文件保存为 `data/knowledge/<uuid>_<安全文件名>`
-   （中文名经 `secure_filename` 会丢字符，代码自动补回扩展名；离线向量化只读取 `.md` 文件）。
-2. **切分**（`vector_build.build_vector`）：读取 `document_name` 对应的单个 `.md` 文件（不是整个目录），
-   `RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50, separators=["# ", "\n\n", "\n", "。"])`。
-3. **embedding**：每个 chunk 调用百炼 `text-embedding-v3`，`dimension=512`，得到 512 维向量。
-4. **余弦相似度去重**（`MysqlConnector.data_opt_add`）：
+1. **保存文件**：允许扩展名 md/txt/json/csv/xlsx/docx/pdf/doc；文件保存为 `data/knowledge/<uuid>_<安全文件名>`
+   （中文名经 `secure_filename` 会丢字符，代码自动补回扩展名）。
+2. **多格式解析**（`document_parser.extract_text`）：按扩展名转成纯文本——
+   - `.md` / `.txt`：直接读取，文本自动识别 UTF-8 / UTF-16 / GB18030 / GBK / Big5 等编码；
+   - `.json`：解析后按 2 空格缩进美化（非法 JSON 按普通文本处理）；
+   - `.csv`：首行作列名，数据行展开为「列名: 值 | 列名: 值」；
+   - `.xlsx`：`openpyxl` 逐工作表展开为列名 + 数据行（公式取缓存值）；
+   - `.docx`：`python-docx` 按顺序提取段落（标题转 Markdown `#`）与表格（单元格用 `|` 分隔）；
+   - `.pdf`：`pypdf` 逐页提取文字层（加密 PDF 尝试空密码，扫描版无文字层会给出明确提示）；
+   - `.doc`：仅支持实际为 docx 容器的改名文件，旧版二进制 `.doc` 提示另存为 `.docx`。
+3. **切分**（`vector_build.build_vector`）：读取 `document_name` 对应的单个文件（不是整个目录）；
+   `.md` 沿用 `["# ", "\n\n", "\n", "。"]` 分隔符保持既有切片不变，其它格式用
+   `["\n\n", "\n", "。", "；", "！", "？", "，", " ", ""]`，`chunk_size=500, chunk_overlap=50`。
+4. **embedding**：每个 chunk 调用百炼 `text-embedding-v3`，`dimension=512`，得到 512 维向量。
+5. **余弦相似度去重**（`MysqlConnector.data_opt_add`）：
    取出 Doris 已有向量（单位化），新 chunk 与「库中已有 + 本批已接受」逐条算余弦相似度，
    `> DEDUP_THRESHOLD(0.9)` 判为重复跳过，否则插入 `doris_vector_table`；返回 `{chunks, inserted, duplicates}`。
-5. **删除**（`data_opt_delete`）：按 `document_name` 精确匹配删除该文档全部向量（Doris DELETE 的 WHERE 只支持等值/IN 等谓词，不支持 LIKE）。
+   `/api/upload` 响应新增 `vectorized` / `vector_stats` / `vector_error`，解析失败时文件仍保存并提示原因。
+6. **删除**（`data_opt_delete`）：按 `document_name` 精确匹配删除该文档全部向量（Doris DELETE 的 WHERE 只支持等值/IN 等谓词，不支持 LIKE）。
 
-说明：`build_vector(document_name)` 只处理 `document_name` 对应的单个 `.md` 文件（已修复旧版读取整个知识库目录、
+说明：`build_vector(document_name)` 只处理 `document_name` 对应的单个文件（已修复旧版读取整个知识库目录、
 把其它文档 chunk 错标到当前文档名下、导致上传/删除一个文档影响其它文档向量的缺陷）。
+多格式解析需要 `pypdf` / `openpyxl` / `python-docx`（已写入 `requirements.txt`）。
 
 内置知识库：`data/knowledge/index_define.md`，收录生鲜前置仓数仓 6 组指标口径（支付GMV与净GMV、履约时效P90与准时率、
 缺货率与售罄率、损耗率、库存周转天数、前置仓综合评分），切分后 16 个 chunk 已写入 Doris。
@@ -158,17 +169,18 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 |---|---|---|
 | `/` | GET | 未登录返回落地页 `landing.html`（产品介绍 + 进入助手/注册入口），已登录跳 `/chat` |
 | `/register` `/login` `/logout` | GET/POST | 注册（密码≥6 位，Werkzeug 哈希）、登录（写 session、更新 last_login）、登出 |
-| `/chat` | GET | 聊天页；查询对话数判断首次访问（is_first_visit 触发欢迎消息） |
+| `/chat` | GET | 聊天页；查询对话数判断首次访问（首次触发欢迎消息，有历史则自动加载最近 30 轮对话） |
 | `/api/chat` | POST/GET | 空 query 返回欢迎语；否则 意图识别 + RAG，保存对话返回 JSON |
-| `/api/rate` | POST | 更新 user_rating / user_liked / rated_at |
+| `/api/history` | GET | 当前用户历史对话（按时间正序，`limit` 默认 30 最大 100，`before_id` 向前翻页，带已有点赞/星级状态） |
+| `/api/rate` | POST | 更新自己对话的 user_rating / user_liked / rated_at（非本人对话返回 404） |
 | `/admin` | GET | 仅 `username == 'admin'` 可进后台（其余重定向回聊天页） |
-| `/api/upload` | POST | 仅管理员；保存文件 + file_uploads 记录 + 触发离线向量化 |
+| `/api/upload` | POST | 仅管理员；保存文件 + file_uploads 记录 + 多格式解析触发离线向量化；返回 `vectorized` / `vector_stats` / `vector_error` |
 | `/api/files` | GET | 仅管理员；列出知识库目录文件（name/size/upload_time） |
 | `/api/download/<filename>` | GET | 仅管理员；safe_join 防路径穿越；读入内存返回（避免 Windows 句柄锁） |
 | `/api/delete/<filename>` | DELETE | 仅管理员；保护 index_define.md；删文件 + 清 Doris 向量 + 删 file_uploads 记录 |
 
 前端 `templates/`：五页面统一 Terminal Industries 工业风（白 `#FFFFFF` + 浅灰 `#F0F0F0` + 墨绿 `#052424` + 青柠 `#ABFF02`，Inter Tight / Geist Mono 本地字体，无阴影，控件 radius 8px / 卡片 24px；风格清单见 `docs/风格提取清单_Terminal工业风.md`）：
-`landing.html`（未登录落地页）+ `_auth_brand.html`（登录/注册共用左侧品牌面板）、`login.html`、`register.html`（深墨绿背景 + 白色表单分栏）、`chat.html`（墨绿头部 + 白色画布 + 浅灰消息气泡 + 青柠发送键；marked 4.3.0 渲染 Markdown + highlight.js 高亮 SQL、打字机效果、点赞/星级评价、欢迎语）、`admin.html`（墨绿头部 + 浅灰画布 + 白色面板，文件上传/管理）。
+`landing.html`（未登录落地页）+ `_auth_brand.html`（登录/注册共用左侧品牌面板）、`login.html`、`register.html`（深墨绿背景 + 白色表单分栏）、`chat.html`（墨绿头部 + 白色画布 + 浅灰消息气泡 + 青柠发送键；marked 4.3.0 渲染 Markdown + highlight.js 高亮 SQL、打字机效果、点赞/星级评价、欢迎语；登录后自动从 `/api/history` 恢复最近 30 轮历史对话、显示时间与已有点赞/星级状态，顶部「加载更早的对话」可向前翻页）、`admin.html`（墨绿头部 + 浅灰画布 + 白色面板，文件上传/管理）。
 静态资源已本地化到 `static/vendor/`（bootstrap 5.3.0、marked 4.3.0、highlight.js 11.7.0），不依赖外网 CDN；样式在 `static/css/`：`landing.css`、`app-theme.css`（内页共享 tokens/按钮/表单/提示条/顶部栏）、`auth.css`、`chat.css`、`admin.css`，交互在 `static/js/landing.js`，字体在 `static/fonts/`。
 
 ## 7. 文件清单
@@ -176,7 +188,7 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 ```
 ├── docker-compose-doris.yaml     # Doris 4.0.3 FE+BE 容器（镜像走 docker.1ms.run 源）
 ├── docker-compose-mysql.yaml     # MySQL 8.0 容器（3307->3306，mysql_native_password）
-├── requirements.txt              # 依赖：mysql-connector-python / dashscope / python-dotenv / numpy / langchain-* / flask
+├── requirements.txt              # 依赖：mysql-connector-python / dashscope / python-dotenv / numpy / langchain-* / flask / sqlglot / pypdf / openpyxl / python-docx
 ├── .env                          # DASHSCOPE_API_KEY=sk-xxx（阿里云百炼 Key；已 .gitignore）
 ├── .gitignore                    # 忽略 .env、__pycache__/
 ├── config.py                     # 全部配置：Doris/MySQL 连接、知识库目录、切分参数、embedding 模型/维度、去重阈值 0.9
@@ -190,6 +202,7 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 ├── eval/run_eval.py                       # 评测脚本（意图准确率 / 命中率 / Text-to-SQL 执行准确率）
 ├── eval/report.md                         # 最近一次评测基线报告
 ├── data/chat_history/                     # 对话历史 json（运行时生成）
+├── document_parser.py            # 多格式文档解析：md/txt/json/csv/xlsx/docx/pdf/doc -> 纯文本
 ├── vector_build.py               # 离线流程：build_vector(单文档) / MysqlConnector(data_opt_add/delete/select)
 ├── doris_vector_search.py        # 自研轻量 Doris 向量检索封装（AuthOptions / DorisVectorClient / .search().limit().select().to_list()）
 ├── datasource.py                 # MySQL 元数据查询（取 MAX(dt) 最新快照）：search_by_table / search_by_column / search_by_table_lineage
@@ -216,8 +229,9 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
     ├── load_fresh_ads.py         # 生鲜数仓 9 张 ADS 表 × 31 天 TSV -> MySQL fresh_ads 库
     ├── test_dashscope.py         # 验证 API Key / qwen-flash / text-embedding-v3（3 项）
     ├── test_offline_flow.py      # 离线流程验证（8 项）
+    ├── test_document_parser.py   # 多格式文档解析验证（15 项，不依赖 Doris / LLM）
     ├── test_online_flow.py       # 在线流程验证（15 项，含数据查询/血缘/上下文追问，真模型调用）
-    └── test_web_flow.py          # Web 端到端验证（16 项，需先起 python app.py）
+    └── test_web_flow.py          # Web 端到端验证（24 项，需先起 python app.py）
 ```
 
 ## 8. 从零启动步骤
@@ -236,6 +250,7 @@ python scripts/init_mysql.py              # 建 MySQL 库表 + 旧样例数据
 python scripts/sync_metadata_from_sql.py  # 解析生鲜数仓 SQL -> 62 表 / 627 字段 / 79 条表级血缘（先备份旧元数据）
 python scripts/load_fresh_ads.py          # 生鲜数仓 9 张 ADS 表 × 31 天（14,871 行）-> MySQL fresh_ads 库
 python scripts/test_offline_flow.py       # 知识库文档向量化写 Doris + 检索验证
+python scripts/test_document_parser.py    # 多格式文档解析自测（不依赖 Doris / LLM）
 python eval/run_eval.py                   # 可选：跑 25 题评测基线，输出 eval/report.md
 # 5) 启动 Web
 python app.py                       # http://127.0.0.1:5000
@@ -265,7 +280,8 @@ python app.py                       # http://127.0.0.1:5000
 | `scripts/test_offline_flow.py` | index_define.md 16 chunk 判重（第 2 次 0 插入）；「支付GMV指标口径」「履约P90和准时率」检索命中；按文档删除 | 8/8 |
 | `scripts/test_online_flow.py` | 意图解析单测；新元数据表/字段/血缘模糊匹配；Text-to-SQL 解析与只读安全校验；fresh_ads 近7天 GMV=124360.76；5 条端到端链路（表/字段/指标/数据查询/其他）+ 表血缘问答 + 上下文追问（那昨天呢）+ 对话历史落盘 | 15/15 |
 | `eval/run_eval.py` | 25 题评测集：意图准确率 100%、找表 6/6、找字段 4/4、指标口径 Hit@3 4/4、Text-to-SQL Valid SQL 100% / 执行准确率 10/10 | 基线 |
-| `scripts/test_web_flow.py` | 未登录返回落地页/登录/聊天/评价/权限拦截/管理员后台/上传→向量化→下载→删除清向量/知识库保护（16 项） | 12-28 全过（16/16，五页面统一配色的同一轮改动后复测） |
+| `scripts/test_document_parser.py` | md/txt（UTF-8+GBK）/json/csv/xlsx/docx/pdf/doc（docx 改名）解析；旧版 .doc、空文件、无文字层 PDF、不支持格式报错；build_vector 切分 csv/docx（mock embedding） | 15/15 |
+| `scripts/test_web_flow.py` | 未登录返回落地页/登录/聊天/评价/历史对话（加载、正序、分页、未登录拦截、越权评价拦截）/权限拦截/管理员后台/上传（.md 与 .txt 多格式解析→向量化）→下载→删除清向量/知识库保护（24 项） | 12-30 全过（24/24，多格式解析改动后复测） |
 
 ## 10. 关键设计点
 
@@ -293,7 +309,7 @@ python app.py                       # http://127.0.0.1:5000
 ## 11. 已知局限与可优化方向
 
 - **去重是 Python 逐条余弦计算**（O(新chunk × 库中向量数)）：数据量大时慢，可改为 numpy 批量矩阵运算 / 分批 / 借助 Doris ANN 查询候选再判重。
-- **非 .md 上传**（pdf/docx/txt）目前不会真正向量化，需接对应解析器（python-docx / PyPDF 等）。
+- **多格式解析的边界**：扫描版 PDF 无文字层时需先 OCR；旧版二进制 `.doc` 需另存为 `.docx`；`.xlsx` 读取缓存值（未计算公式）、合并单元格会重复填充；复杂 Word 页眉/页脚/文本框未提取。
 - **load_vector 一次性把全表向量读进内存**（仅用于判断是否为空），可精简；`get_history` 文件历史为单机文件，可换 Redis/MySQL。
 - **同步调用大模型**：一次问答数秒，无流式输出；可改 SSE 流式、加缓存和并发。
 - **血缘是表级、一跳**：由 `INSERT ... SELECT ... FROM/JOIN` 解析得到 79 条边，未做列级血缘与多跳图遍历；元数据/血缘来自 SQL 解析，不含真实 Hive Metastore 同步。

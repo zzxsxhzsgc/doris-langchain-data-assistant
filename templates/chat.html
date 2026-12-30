@@ -121,7 +121,9 @@
         }
 
         // 添加消息到聊天窗口（带头像）
-        function addMessage(content, isUser, conversationId = null) {
+        // options: { scroll: 是否滚到底部, timestamp: 时间文本, container: 挂载容器（默认 chatContainer） }
+        function addMessage(content, isUser, conversationId = null, options = {}) {
+            const { scroll = true, timestamp = null, container = chatContainer } = options;
             const messageDiv = document.createElement('div');
             messageDiv.className = isUser ? 'user-message' : 'bot-message';
 
@@ -151,6 +153,13 @@
 
             contentWrapper.appendChild(contentDiv);
 
+            if (timestamp) {
+                const timeDiv = document.createElement('div');
+                timeDiv.className = 'message-time';
+                timeDiv.textContent = String(timestamp).slice(0, 16);
+                contentWrapper.appendChild(timeDiv);
+            }
+
             // 添加头像和消息内容
             if (isUser) {
                 messageDiv.appendChild(contentWrapper);
@@ -160,10 +169,103 @@
                 messageDiv.appendChild(contentWrapper);
             }
 
-            chatContainer.appendChild(messageDiv);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+            container.appendChild(messageDiv);
+            if (scroll && container === chatContainer) {
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
 
             return messageDiv;
+        }
+
+        // 构建评价区（恢复历史对话时可带出已有点赞 / 星级状态）
+        function createRatingSection(conversationId, rating = null, liked = false) {
+            const ratingSection = document.createElement('div');
+            ratingSection.className = 'rating-section';
+            ratingSection.innerHTML = `
+                <div class="rating-buttons">
+                    <button class="like-button${liked ? ' liked' : ''}" onclick="rateLike(${conversationId}, this)"><span class="like-glyph" aria-hidden="true">▲</span> ${liked ? '已点赞' : '有用'}</button>
+                    <div class="rating-stars">
+                        ${Array.from({length: 5}, (_, i) => `
+                            <span class="star${rating && i < rating ? ' active' : ''}" onclick="rateConversation(${conversationId}, ${i + 1}, this)"
+                                  data-rating="${i + 1}">★</span>
+                        `).join('')}
+                    </div>
+                </div>`;
+            return ratingSection;
+        }
+
+        // 把一条历史对话（一问一答 + 评价区）渲染进指定容器
+        function renderConversationInto(conv, container) {
+            addMessage(conv.query, true, null, { scroll: false, container });
+            const botDiv = addMessage(conv.response, false, conv.id, {
+                scroll: false,
+                container,
+                timestamp: conv.created_at || null,
+            });
+            const contentDiv = botDiv.querySelector('.message-content');
+            contentDiv.appendChild(createRatingSection(conv.id, conv.rating, !!conv.liked));
+        }
+
+        const historyState = { oldestId: null, hasMore: false, loading: false };
+
+        function createHistoryLoader() {
+            const loader = document.createElement('div');
+            loader.className = 'history-loader';
+            loader.innerHTML = `
+                <span class="history-loader-line" aria-hidden="true"></span>
+                <button type="button" class="history-load-btn">加载更早的对话</button>
+                <span class="history-loader-line" aria-hidden="true"></span>`;
+            loader.querySelector('button').addEventListener('click', () => loadHistory(historyState.oldestId));
+            return loader;
+        }
+
+        // 加载当前用户的历史对话；beforeId 不为空时向前加载更早的一页
+        async function loadHistory(beforeId = null) {
+            if (historyState.loading) return;
+            const isPrepend = beforeId !== null && beforeId !== undefined;
+            historyState.loading = true;
+            try {
+                const url = '/api/history?limit=30' + (isPrepend ? `&before_id=${beforeId}` : '');
+                const response = await fetch(url, { credentials: 'include' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                const conversations = data.conversations || [];
+
+                if (!isPrepend && conversations.length === 0) {
+                    // 没有任何历史记录时，按首次访问展示欢迎语
+                    sendWelcomeMessage();
+                    return;
+                }
+
+                const fragment = document.createDocumentFragment();
+                conversations.forEach(conv => renderConversationInto(conv, fragment));
+                if (conversations.length > 0) {
+                    historyState.oldestId = conversations[0].id;
+                }
+                historyState.hasMore = !!data.has_more;
+
+                document.querySelectorAll('.history-loader').forEach(el => el.remove());
+
+                if (isPrepend) {
+                    const prevHeight = chatContainer.scrollHeight;
+                    const prevTop = chatContainer.scrollTop;
+                    const loader = historyState.hasMore ? createHistoryLoader() : null;
+                    if (loader) chatContainer.insertBefore(loader, chatContainer.firstChild);
+                    chatContainer.insertBefore(fragment, loader ? loader.nextSibling : chatContainer.firstChild);
+                    // 保持当前阅读位置不跳动
+                    chatContainer.scrollTop = prevTop + (chatContainer.scrollHeight - prevHeight);
+                } else {
+                    chatContainer.innerHTML = '';
+                    if (historyState.hasMore) chatContainer.appendChild(createHistoryLoader());
+                    chatContainer.appendChild(fragment);
+                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                }
+            } catch (error) {
+                console.error('加载历史对话失败:', error);
+                showToast(isPrepend ? '加载更早对话失败，请重试' : '历史对话加载失败');
+            } finally {
+                historyState.loading = false;
+            }
         }
 
         // 评价对话
@@ -218,11 +320,11 @@
                 if (data.success) {
                     if (liked) {
                         element.classList.remove('liked');
-                        element.textContent = '👍 有用';
+                        element.innerHTML = '<span class="like-glyph" aria-hidden="true">▲</span> 有用';
                         showToast('已取消点赞');
                     } else {
                         element.classList.add('liked');
-                        element.textContent = '👍 已点赞';
+                        element.innerHTML = '<span class="like-glyph" aria-hidden="true">▲</span> 已点赞';
                         showToast('点赞成功！');
                     }
                 }
@@ -276,19 +378,7 @@
                 } else {
                     // 打字完成后添加评分区域
                     if (conversationId) {
-                        const ratingSection = document.createElement('div');
-                        ratingSection.className = 'rating-section';
-                        ratingSection.innerHTML = `
-                            <div class="rating-buttons">
-                                <button class="like-button" onclick="rateLike(${conversationId}, this)"><span class="like-glyph" aria-hidden="true">▲</span> 有用</button>
-                                <div class="rating-stars">
-                                    ${Array.from({length: 5}, (_, i) => `
-                                        <span class="star" onclick="rateConversation(${conversationId}, ${i + 1}, this)"
-                                              data-rating="${i + 1}">★</span>
-                                    `).join('')}
-                                </div>
-                            </div>`;
-                        contentDiv.appendChild(ratingSection);
+                        contentDiv.appendChild(createRatingSection(conversationId));
                     }
                 }
             }
@@ -371,11 +461,13 @@
                 sendMessage();
             }
         });
-        // 检查是否是首次访问，如果是则自动显示欢迎消息
+        // 首次访问显示欢迎消息；有历史对话则恢复到聊天界面
         if ({{ is_first_visit|tojson }}) {
             setTimeout(() => {
                 sendWelcomeMessage();
             }, 500);
+        } else {
+            loadHistory();
         }
 
         // 聚焦输入框
@@ -430,17 +522,17 @@
                 removeTypingIndicator();
 
                 // 创建默认的欢迎消息
-                const defaultWelcomeMessage = `欢迎使用智能数据助手
+                const defaultWelcomeMessage = `欢迎使用仓语 · 数据智能运营助手
 
-你可以直接向我提问表、字段或指标相关的问题，例如：
+你可以直接向我提问表、字段、指标口径或具体数据，例如：
 
-- 用户登录事实表是做什么的？
+- 最近 7 天每天的 GMV 是多少？
 
-- login_date 字段代表什么含义？
+- 支付 GMV 怎么算？
 
-- 最近30天活跃用户总数的指标定义？
+- dwd_trade_pay_detail_suc_inc 是做什么的？
 
-我会基于系统中的元数据，为你提供专业、准确的解答。`;
+我会基于 62 张数仓表的元数据、指标知识库与真实数据，为你提供准确解答。`;
 
                 const messageDiv = addMessage('', false);
                 const contentDiv = messageDiv.querySelector('.message-content');

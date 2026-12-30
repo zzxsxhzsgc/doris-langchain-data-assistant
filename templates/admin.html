@@ -47,7 +47,7 @@
                         </a>
                     </nav>
                     <div class="admin-side-note">
-                        支持 .txt .md .pdf .doc .docx<br>.json .csv .xlsx · 单文件 ≤ 50 MB
+                        支持 .md .txt .json .csv<br>.xlsx .docx .pdf · 单文件 ≤ 50 MB
                     </div>
                 </div>
             </aside>
@@ -68,8 +68,8 @@
                                 <div class="upload-area" id="uploadArea">
                                     <div class="upload-glyph" aria-hidden="true"><span class="upload-glyph-mark">↑</span></div>
                                     <h3 class="upload-title">拖放文件到这里，或点击选择</h3>
-                                    <p class="upload-desc">支持的文件类型: .txt, .md, .pdf, .doc, .docx, .json, .csv, .xlsx</p>
-                                    <p class="upload-desc upload-desc--muted">最大文件大小: 50MB</p>
+                                    <p class="upload-desc">支持 .md / .txt / .json / .csv / .xlsx / .docx / .pdf（旧版 .doc 请另存为 .docx）</p>
+                                    <p class="upload-desc upload-desc--muted">上传后自动解析文本并写入知识库 · 最大文件大小: 50MB</p>
                                     <input type="file" id="fileInput" style="display: none;" multiple>
                                     <button type="button" class="btn btn-primary mt-3" onclick="document.getElementById('fileInput').click()">
                                         选择文件
@@ -178,7 +178,12 @@
                 xhr.addEventListener('load', () => {
                     if (xhr.status === 200) {
                         const response = JSON.parse(xhr.responseText);
-                        showResult('success', `文件 "${response.original_name}" 上传成功！`);
+                        if (response.vectorized === false) {
+                            showResult('error', `文件 "${response.original_name}" 已保存，但解析/向量化失败：${response.vector_error || '未知原因'}`);
+                        } else {
+                            const stats = response.vector_stats || {};
+                            showResult('success', `文件 "${response.original_name}" 上传成功！已切分 ${stats.chunks ?? 0} 段，写入 ${stats.inserted ?? 0} 条向量`);
+                        }
                         refreshFileList();
                     } else {
                         const response = JSON.parse(xhr.responseText);

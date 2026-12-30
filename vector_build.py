@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""离线流程：业务文档 -> 切分 -> embedding -> 余弦相似度去重 -> 写入 Doris 向量表
+"""离线流程：业务文档 -> 解析文本 -> 切分 -> embedding -> 余弦相似度去重 -> 写入 Doris 向量表
 
 对应项目文档「离线流程」：
   文件上传 -> 保存文件 -> 切割文件 -> 构建向量
   -> 判断 Doris 中是否已存在该向量（余弦相似度）-> 不存在则插入 Doris 中
   文件删除 -> 直接通过 document_name 清除 Doris 中该文档的所有数据
+
+支持 .md / .txt / .json / .csv / .xlsx / .docx / .pdf / .doc（解析细节见 document_parser.py）
 """
 import ast
 import os
@@ -25,6 +27,7 @@ from config import (
     EMBEDDING_MODEL,
     KNOWLEDGE_DIR,
 )
+from document_parser import SUPPORTED_EXTENSIONS, DocumentParseError, extract_text
 
 API_KEY = os.getenv("DASHSCOPE_API_KEY")
 
@@ -70,31 +73,44 @@ def embed_text(text):
     return resp.output["embeddings"][0]["embedding"]
 
 
+def split_document(text, ext=".md"):
+    """按格式选择分隔符切分文本；.md 保持原有分隔符以兼容既有知识库切片"""
+    if ext.lower() == ".md":
+        separators = ["# ", "\n\n", "\n", "。"]
+    else:
+        separators = ["\n\n", "\n", "。", "；", "！", "？", "，", " ", ""]
+    text_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP,
+        separators=separators,
+        length_function=len,
+    )
+    return [chunk for chunk in text_splitter.split_text(text) if chunk.strip()]
+
+
 def build_vector(document_name):
-    """读取知识库目录下指定的单个 .md 文件 -> 切分 -> embedding
+    """读取知识库目录下指定的单个文档 -> 解析文本 -> 切分 -> embedding
 
     document_name 是 knowledge 目录下的文件名（内置知识库为 index_define.md，
-    上传文档为 <uuid>_<文件名>.md）。只处理这一个文件，避免上传/重建一个文档时
-    把其它文档重复向量化，也避免把其它文档的 chunk 错标成当前文档。
+    上传文档为 <uuid>_<文件名>.<扩展名>）。支持 .md / .txt / .json / .csv /
+    .xlsx / .docx / .pdf / .doc（部分格式见 document_parser.py）。
+    只处理这一个文件，避免上传/重建一个文档时把其它文档重复向量化，
+    也避免把其它文档的 chunk 错标成当前文档。
     返回 [(document_name, chunk, embedding_str), ...]
     """
     if not document_name or os.path.basename(document_name) != document_name:
         raise ValueError(f"非法的 document_name: {document_name!r}")
+    ext = os.path.splitext(document_name)[1].lower()
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise ValueError(f"不支持的文件格式: {document_name}（支持 {', '.join(sorted(SUPPORTED_EXTENSIONS))}）")
     file_path = os.path.join(KNOWLEDGE_DIR, document_name)
-    if not document_name.endswith(".md"):
-        raise ValueError(f"仅支持 .md 文件: {document_name}")
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"知识库文件不存在: {file_path}")
-    with open(file_path, encoding="utf-8") as f:
-        doc = f.read()
 
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=CHUNK_SIZE,
-        chunk_overlap=CHUNK_OVERLAP,
-        separators=["# ", "\n\n", "\n", "。"],
-        length_function=len,
-    )
-    chunks = text_splitter.split_text(doc)
+    doc = extract_text(file_path)
+    chunks = split_document(doc, ext)
+    if not chunks:
+        raise DocumentParseError("文件内容为空或无法切分为文本片段")
 
     embeddings_data = []
     for chunk in chunks:

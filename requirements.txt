@@ -7,3 +7,6 @@ langchain-community>=0.3
 langchain-text-splitters>=0.3
 flask>=3.0
 sqlglot>=25
+pypdf>=4.0
+openpyxl>=3.1
+python-docx>=1.0

@@ -192,11 +192,13 @@ body.chat-page {
 
 .message-time {
     margin-top: 5px;
+    padding-left: 2px;
     font-family: var(--taste-mono);
     font-size: 9.5px;
     letter-spacing: 0.04em;
     color: var(--taste-ink-faint);
 }
+.user-message .message-time { padding-right: 2px; padding-left: 0; }
 
 /* ---------- 机器人消息里的 Markdown ---------- */
 .message-content > :first-child { margin-top: 0 !important; }
@@ -363,6 +365,40 @@ body.chat-page {
 }
 .star:hover { color: var(--taste-ink); transform: translateY(-1px); }
 .star.active { color: var(--taste-ink); }
+
+/* ---------- 历史对话加载条 ---------- */
+.history-loader {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 2px 0 24px;
+}
+.history-loader-line {
+    flex: 1;
+    height: 1px;
+    background: var(--taste-line-soft);
+}
+.history-load-btn {
+    flex: none;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--taste-line);
+    border-radius: var(--taste-radius);
+    background: #ffffff;
+    color: var(--taste-ink);
+    font-family: var(--taste-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: background-color 0.18s ease-out, color 0.18s ease-out, border-color 0.18s ease-out;
+}
+.history-load-btn:hover {
+    background: var(--taste-ink);
+    border-color: var(--taste-ink);
+    color: var(--taste-accent);
+}
+.history-load-btn:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
 
 /* ---------- 思考中 / 空状态 ---------- */
 .typing-indicator {

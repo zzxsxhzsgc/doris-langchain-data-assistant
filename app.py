@@ -38,6 +38,7 @@ from werkzeug.utils import safe_join, secure_filename
 
 import config  # noqa: F401  触发 .env 加载
 from config import DB_CONFIG_BUSINESS, KNOWLEDGE_DIR
+from document_parser import SUPPORTED_EXTENSIONS
 from intent_recognition import execute as intent_execute
 
 app = Flask(__name__)
@@ -196,16 +197,16 @@ def api_chat():
 
     # 空查询 = 欢迎消息请求
     if not user_query.strip():
-        welcome_message = """👋 欢迎使用智能数据助手
+        welcome_message = """欢迎使用仓语 · 数据智能运营助手
 
-你可以直接向我提问表、字段或指标相关的问题，例如：
+你可以直接向我提问表、字段、指标口径或具体数据，例如：
 
-- 用户每日登录事实表是做什么的？
-- login_date 字段代表什么含义？
-- 最近30天活跃用户总数的指标定义？
-- 最近7天一共有多少用户登录过？
+- 最近 7 天每天的 GMV 是多少？
+- 支付 GMV 怎么算？
+- dwd_trade_pay_detail_suc_inc 是做什么的？
+- 损耗率怎么算？
 
-我会基于系统中的元数据，为你提供专业、准确的解答。"""
+我会基于 62 张数仓表的元数据、指标知识库与真实数据，为你提供准确解答。"""
         return jsonify({"conversation_id": None, "content": welcome_message, "is_welcome": True})
 
     # 调用意图识别和对话系统
@@ -240,10 +241,61 @@ def api_chat():
     return jsonify({"conversation_id": conversation_id, "content": response, "is_welcome": False})
 
 
+@app.route("/api/history")
+@login_required
+def api_history():
+    """获取当前用户的历史对话（按时间正序返回最近 limit 条，可用 before_id 向前翻页）"""
+    conn = None
+    cursor = None
+    try:
+        limit = request.args.get("limit", default=30, type=int) or 30
+        limit = max(1, min(limit, 100))
+        before_id = request.args.get("before_id", type=int)
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        sql = (
+            "SELECT id, query, response, created_at, user_rating, user_liked "
+            "FROM user_conversations WHERE user_id = %s"
+        )
+        params = [session["user_id"]]
+        if before_id:
+            sql += " AND id < %s"
+            params.append(before_id)
+        sql += " ORDER BY id DESC LIMIT %s"
+        params.append(limit + 1)
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        rows.reverse()
+        conversations = [
+            {
+                "id": row["id"],
+                "query": row["query"],
+                "response": row["response"],
+                "created_at": row["created_at"].strftime("%Y-%m-%d %H:%M:%S") if row["created_at"] else "",
+                "rating": row["user_rating"],
+                "liked": bool(row["user_liked"]),
+            }
+            for row in rows
+        ]
+        return jsonify({"conversations": conversations, "has_more": has_more})
+    except Exception as e:
+        print(f"获取对话历史失败: {str(e)}")
+        return jsonify({"error": "获取对话历史失败"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
 @app.route("/api/rate", methods=["POST"])
 @login_required
 def api_rate():
-    """用户评价对话质量（点赞 / 星级）"""
+    """用户评价对话质量（点赞 / 星级），仅允许评价自己的对话"""
+    conn = None
+    cursor = None
     try:
         data = request.get_json() or {}
         conversation_id = data.get("conversation_id")
@@ -252,6 +304,14 @@ def api_rate():
         if not conversation_id:
             return jsonify({"error": "缺少对话ID"}), 400
         conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id FROM user_conversations WHERE id = %s AND user_id = %s",
+            (conversation_id, session["user_id"]),
+        )
+        if not cursor.fetchone():
+            return jsonify({"error": "对话不存在或无权评价"}), 404
+        cursor.close()
         cursor = conn.cursor()
         update_fields = ["rated_at = CURRENT_TIMESTAMP"]
         params = []
@@ -261,18 +321,21 @@ def api_rate():
         if liked is not None:
             update_fields.append("user_liked = %s")
             params.append(1 if liked else 0)
-        params.append(conversation_id)
+        params.extend([conversation_id, session["user_id"]])
         cursor.execute(
-            f"UPDATE user_conversations SET {', '.join(update_fields)} WHERE id = %s",
+            f"UPDATE user_conversations SET {', '.join(update_fields)} WHERE id = %s AND user_id = %s",
             params,
         )
         conn.commit()
-        cursor.close()
-        conn.close()
         return jsonify({"success": True, "message": "评价成功"})
     except Exception as e:
         print(f"评价保存失败: {str(e)}")
         return jsonify({"error": "评价失败"}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 
 @app.route("/admin")
@@ -298,7 +361,7 @@ def upload_file():
         if file.filename == "":
             return jsonify({"error": "未选择文件"}), 400
 
-        allowed_extensions = {"txt", "md", "pdf", "doc", "docx", "json", "csv", "xlsx"}
+        allowed_extensions = {ext.lstrip(".") for ext in SUPPORTED_EXTENSIONS}
         file_extension = file.filename.rsplit(".", 1)[1].lower() if "." in file.filename else ""
         if file_extension not in allowed_extensions:
             return jsonify({"error": f"不支持的文件类型，仅支持: {', '.join(sorted(allowed_extensions))}"}), 400
@@ -329,23 +392,38 @@ def upload_file():
         except Exception as e:
             print(f"记录上传日志失败: {e}")
 
-        # 调用离线向量化处理（切分 -> embedding -> 余弦去重 -> 写 Doris）
+        # 调用离线向量化处理（多格式解析 -> 切分 -> embedding -> 余弦去重 -> 写 Doris）
+        vectorized = False
+        vector_stats = None
+        vector_error = None
+        mysql_connector = None
         try:
             from vector_build import MysqlConnector
 
             mysql_connector = MysqlConnector()
             stats = mysql_connector.data_opt_add(unique_filename)
-            mysql_connector.close()
+            vectorized = stats.get("chunks", 0) > 0
+            vector_stats = stats
             print(f"文件 {original_name} 向量化处理完成: {stats}")
         except Exception as e:
-            print(f"文件向量化失败: {str(e)}")
+            vector_error = str(e)
+            print(f"文件 {original_name} 解析/向量化失败: {vector_error}")
+        finally:
+            if mysql_connector is not None:
+                try:
+                    mysql_connector.close()
+                except Exception:
+                    pass
 
         return jsonify(
             {
                 "success": True,
-                "message": "文件上传成功",
+                "message": "文件上传成功" if vectorized else "文件已保存，但解析/向量化失败",
                 "filename": unique_filename,
                 "original_name": original_name,
+                "vectorized": vectorized,
+                "vector_stats": vector_stats,
+                "vector_error": vector_error,
             }
         )
     except Exception as e:
