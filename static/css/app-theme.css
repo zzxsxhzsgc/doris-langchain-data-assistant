@@ -1,0 +1,368 @@
+/* ==========================================================================
+   应用内页共享主题（登录 / 注册 / 聊天 / 后台管理）
+   与落地页 landing.css 同一套 Terminal Industries 工业风 tokens：
+   white #FFFFFF · grey #F0F0F0 / #C2C2C2 · ink #052424 · lime #ABFF02
+   控件 radius 8px · 卡片 radius 24px · 无阴影
+   ========================================================================== */
+
+@font-face {
+    font-family: "Inter Tight";
+    src: url("../fonts/inter-tight-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Geist Mono";
+    src: url("../fonts/geist-mono-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    --taste-ground: #ffffff;
+    --taste-ink: #052424;
+    --taste-ink-soft: rgba(5, 36, 36, 0.72);
+    --taste-ink-faint: rgba(5, 36, 36, 0.46);
+    --taste-line: #c2c2c2;
+    --taste-line-soft: #e2e2e2;
+    --taste-accent: #abff02;
+    --taste-accent-wash: rgba(171, 255, 2, 0.106);
+    --taste-card: #f0f0f0;
+    --taste-muted: #7f7f7f;
+    --taste-on-dark-soft: rgba(255, 255, 255, 0.64);
+    --taste-hairline-dark: rgba(255, 255, 255, 0.16);
+
+    --taste-sans: "Inter Tight", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --taste-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --taste-radius: 8px;
+    --taste-radius-card: 24px;
+    --taste-ease: cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+* , *::before, *::after { box-sizing: border-box; }
+
+body.app-page {
+    margin: 0;
+    font-family: var(--taste-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    color: var(--taste-ink);
+    background: var(--taste-ground);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+a { color: var(--taste-ink); }
+
+:focus-visible {
+    outline: 2px solid var(--taste-ink);
+    outline-offset: 2px;
+}
+
+.mono {
+    font-family: var(--taste-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    line-height: 1.2;
+}
+
+.brand-mark {
+    display: inline-block;
+    width: 18px;
+    height: 20px;
+    flex: none;
+    background: var(--taste-accent);
+    clip-path: polygon(0 0, 70% 0, 100% 30%, 100% 100%, 0 100%);
+}
+.brand-word {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1;
+}
+.brand-sub {
+    padding-left: 10px;
+    border-left: 1px solid currentColor;
+    font-family: var(--taste-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    opacity: 0.55;
+    white-space: nowrap;
+}
+
+/* ---------- 按钮（覆盖 Bootstrap .btn / .btn-primary 等） ---------- */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 42px;
+    padding: 8px 18px;
+    border-radius: var(--taste-radius) !important;
+    border: 1px solid transparent;
+    font-family: var(--taste-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: none !important;
+    transition: background-color 0.18s ease-out, color 0.18s ease-out, border-color 0.18s ease-out;
+}
+.btn:focus-visible {
+    outline: 2px solid var(--taste-ink);
+    outline-offset: 2px;
+}
+.btn-sm {
+    height: 34px;
+    padding: 5px 12px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+}
+
+.btn-primary {
+    background: var(--taste-accent) !important;
+    color: var(--taste-ink) !important;
+    border-color: var(--taste-accent) !important;
+}
+.btn-primary:hover,
+.btn-primary:focus-visible {
+    background: var(--taste-ink) !important;
+    color: var(--taste-accent) !important;
+    border-color: var(--taste-ink) !important;
+}
+.btn-primary:disabled,
+.btn-primary.disabled { opacity: 0.5; }
+
+/* 深色头部上的按钮 */
+.btn-outline-light {
+    background: transparent !important;
+    color: #ffffff !important;
+    border-color: rgba(255, 255, 255, 0.32) !important;
+}
+.btn-outline-light:hover,
+.btn-outline-light:focus-visible {
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: var(--taste-accent) !important;
+    border-color: var(--taste-accent) !important;
+}
+.btn-light {
+    background: var(--taste-accent) !important;
+    color: var(--taste-ink) !important;
+    border-color: var(--taste-accent) !important;
+}
+.btn-light:hover,
+.btn-light:focus-visible {
+    background: rgba(255, 255, 255, 0.14) !important;
+    color: var(--taste-accent) !important;
+    border-color: var(--taste-accent) !important;
+}
+
+/* 浅色页面上的描边按钮 */
+.btn-outline-primary {
+    background: transparent !important;
+    color: var(--taste-ink) !important;
+    border-color: var(--taste-ink) !important;
+}
+.btn-outline-primary:hover,
+.btn-outline-primary:focus-visible {
+    background: var(--taste-ink) !important;
+    color: var(--taste-accent) !important;
+    border-color: var(--taste-ink) !important;
+}
+.btn-outline-danger {
+    background: transparent !important;
+    color: var(--taste-ink) !important;
+    border-color: rgba(5, 36, 36, 0.32) !important;
+}
+.btn-outline-danger:hover,
+.btn-outline-danger:focus-visible {
+    background: var(--taste-ink) !important;
+    color: var(--taste-accent) !important;
+    border-color: var(--taste-ink) !important;
+}
+
+/* ---------- 表单控件 ---------- */
+.form-control {
+    height: auto;
+    border: 1px solid var(--taste-line);
+    border-radius: var(--taste-radius);
+    background: #ffffff;
+    color: var(--taste-ink);
+    font-family: var(--taste-sans);
+    font-size: 15px;
+    box-shadow: none !important;
+    transition: border-color 0.18s ease-out, box-shadow 0.18s ease-out;
+}
+.form-control::placeholder { color: rgba(5, 36, 36, 0.38); }
+.form-control:focus {
+    border-color: var(--taste-ink);
+    background: #ffffff;
+    color: var(--taste-ink);
+    box-shadow: 0 0 0 3px rgba(171, 255, 2, 0.42) !important;
+    outline: none;
+}
+.form-label {
+    margin-bottom: 8px;
+    color: var(--taste-ink);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+/* ---------- 提示条（Flask flash / 上传结果） ---------- */
+.alert {
+    margin-bottom: 14px;
+    padding: 12px 42px 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--taste-line);
+    background: var(--taste-card);
+    color: var(--taste-ink);
+    font-size: 14px;
+    line-height: 1.65;
+}
+.alert .btn-close { padding: 15px 14px; opacity: 0.55; }
+.alert-warning {
+    background: #f7f7f7;
+    border-color: var(--taste-line);
+    border-left: 3px solid var(--taste-accent);
+    color: var(--taste-ink);
+}
+.alert-success {
+    background: var(--taste-ink);
+    border-color: var(--taste-ink);
+    border-left: 3px solid var(--taste-accent);
+    color: #ffffff;
+}
+.alert-success .btn-close,
+.alert-danger .btn-close {
+    filter: invert(1) grayscale(1) brightness(2);
+    opacity: 0.7;
+}
+.alert-danger {
+    background: var(--taste-ink);
+    border-color: var(--taste-ink);
+    border-left: 3px solid var(--taste-accent);
+    color: #ffffff;
+}
+
+/* ---------- 应用内页顶部栏（聊天 / 后台管理） ---------- */
+.site-header {
+    flex: none;
+    background: var(--taste-ink);
+    color: #ffffff;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.header-content {
+    width: min(1360px, 100% - 2 * clamp(16px, 3vw, 40px));
+    height: 68px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.header-content .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    color: #ffffff;
+    text-decoration: none;
+    transition: opacity 0.18s ease-out;
+}
+.header-content .brand:hover { opacity: 0.85; }
+.header-divider {
+    width: 1px;
+    height: 20px;
+    background: rgba(255, 255, 255, 0.18);
+    flex: none;
+}
+.app-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 450;
+    letter-spacing: 0.02em;
+    color: rgba(255, 255, 255, 0.86);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.user-info {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+}
+.user-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: var(--taste-radius);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.84);
+    white-space: nowrap;
+}
+.user-chip .mono {
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    color: rgba(255, 255, 255, 0.45);
+}
+.header-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: var(--taste-radius);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    background: transparent;
+    color: #ffffff;
+    font-family: var(--taste-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.18s ease-out, color 0.18s ease-out, border-color 0.18s ease-out;
+}
+.header-btn:hover,
+.header-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--taste-accent);
+    border-color: var(--taste-accent);
+}
+.site-header :focus-visible { outline-color: var(--taste-accent); }
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: rgba(5, 36, 36, 0.22);
+    border-radius: 100px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(5, 36, 36, 0.4); background-clip: content-box; border: 3px solid transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+    }
+}

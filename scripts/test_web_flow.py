@@ -71,12 +71,12 @@ def main():
         print("[ERROR] Flask 服务未启动，请先在另一个终端运行: python app.py")
         return 1
 
-    # 1) 未登录访问首页 -> 跳转登录页
+    # 1) 未登录访问首页 -> 落地页
     r = requests.get(BASE + "/", allow_redirects=False)
     check(
-        "未登录访问 / 跳转到 /login",
-        r.status_code == 302 and "/login" in r.headers.get("Location", ""),
-        f"{r.status_code} {r.headers.get('Location')}",
+        "未登录访问 / 返回落地页（含进入助手入口）",
+        r.status_code == 200 and "把 62 张表" in r.text and "/login" in r.text,
+        f"{r.status_code}",
     )
 
     # 2) 注册（用户已存在也没关系，后面直接登录）

@@ -3,103 +3,72 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>注册 - 智能数据助手</title>
+    <title>注册 - 仓语 CANGYU</title>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/inter-tight-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/geist-mono-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
-    <style>
-        body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .register-container {
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-            width: 100%;
-            max-width: 400px;
-            padding: 40px;
-        }
-        .register-header {
-            text-align: center;
-            margin-bottom: 30px;
-        }
-        .register-header h2 {
-            color: #333;
-            margin-bottom: 10px;
-        }
-        .register-header p {
-            color: #666;
-            font-size: 14px;
-        }
-        .form-control:focus {
-            border-color: #667eea;
-            box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            border: none;
-            width: 100%;
-            padding: 10px;
-        }
-        .btn-primary:hover {
-            background: linear-gradient(135deg, #5a67d8 0%, #6b46c1 100%);
-        }
-        .login-link {
-            text-align: center;
-            margin-top: 20px;
-        }
-        .flash-messages {
-            margin-bottom: 20px;
-        }
-        .alert {
-            font-size: 14px;
-            padding: 10px 15px;
-        }
-    </style>
+    <link href="{{ url_for('static', filename='css/app-theme.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/auth.css') }}" rel="stylesheet">
 </head>
-<body>
-    <div class="register-container">
-        <div class="register-header">
-            <h2>创建账户</h2>
-            <p>注册新账户开始使用智能数据助手</p>
-        </div>
+<body class="app-page auth-page">
+    <main class="auth-shell">
+        {% include '_auth_brand.html' %}
 
-        <!-- Flash 消息 -->
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <div class="flash-messages">
-                    {% for message in messages %}
-                        <div class="alert alert-warning alert-dismissible fade show" role="alert">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    {% endfor %}
+        <section class="auth-form-panel" aria-labelledby="auth-title">
+            <div class="auth-topline">
+                <span class="auth-step">ACCOUNT / SIGN UP</span>
+                <a class="auth-back" href="{{ url_for('index') }}">← 返回首页</a>
+            </div>
+
+            <h1 class="auth-title" id="auth-title">创建账户</h1>
+            <p class="auth-desc">注册一个新账户，开始用一句话查清每一个数字。</p>
+
+            {% with messages = get_flashed_messages() %}
+                {% if messages %}
+                    <div class="flash-messages">
+                        {% for message in messages %}
+                            <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                                {{ message }}
+                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="关闭"></button>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            <form class="auth-form" method="POST">
+                <div class="field">
+                    <div class="auth-field-head">
+                        <label for="username">用户名</label>
+                        <span class="auth-field-hint">USERNAME</span>
+                    </div>
+                    <input type="text" class="form-control" id="username" name="username"
+                           placeholder="请输入用户名" autocomplete="username" required>
                 </div>
-            {% endif %}
-        {% endwith %}
 
-        <form method="POST">
-            <div class="mb-3">
-                <label for="username" class="form-label">用户名</label>
-                <input type="text" class="form-control" id="username" name="username"
-                       placeholder="请输入用户名" required>
+                <div class="field">
+                    <div class="auth-field-head">
+                        <label for="password">密码</label>
+                        <span class="auth-field-hint">MIN 6 CHARS</span>
+                    </div>
+                    <input type="password" class="form-control" id="password" name="password"
+                           placeholder="请输入密码（至少 6 位）" autocomplete="new-password" required minlength="6">
+                </div>
+
+                <button type="submit" class="btn btn-primary">注册 <span aria-hidden="true">→</span></button>
+            </form>
+
+            <div class="auth-alt">
+                <span>已有账户？</span>
+                <a class="auth-link" href="{{ url_for('login') }}">立即登录 →</a>
             </div>
 
-            <div class="mb-3">
-                <label for="password" class="form-label">密码</label>
-                <input type="password" class="form-control" id="password" name="password"
-                       placeholder="请输入密码（至少6位）" required minlength="6">
+            <div class="auth-foot">
+                <span>DORIS 4.0 · MYSQL 8.0 · LANGCHAIN</span>
+                <span>FRESH DATA COPILOT</span>
             </div>
-
-            <button type="submit" class="btn btn-primary">注册</button>
-        </form>
-
-        <div class="login-link">
-            <p>已有账户？ <a href="{{ url_for('login') }}">立即登录</a></p>
-        </div>
-    </div>
+        </section>
+    </main>
 
     <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
 </body>

@@ -5,115 +5,81 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>后台管理 - 文件上传</title>
     <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 20px 0;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        .upload-area {
-            border: 2px dashed #dee2e6;
-            border-radius: 10px;
-            padding: 40px;
-            text-align: center;
-            background-color: #fff;
-            cursor: pointer;
-            transition: all 0.3s ease;
-        }
-        .upload-area:hover {
-            border-color: #667eea;
-            background-color: #f8f9ff;
-        }
-        .upload-area.dragover {
-            border-color: #667eea;
-            background-color: #e9ecef;
-        }
-        .file-list {
-            max-height: 400px;
-            overflow-y: auto;
-        }
-        .file-item {
-            border: 1px solid #e9ecef;
-            border-radius: 8px;
-            padding: 15px;
-            margin-bottom: 10px;
-            background-color: #fff;
-        }
-        .file-size {
-            color: #6c757d;
-            font-size: 0.9em;
-        }
-        .nav-link {
-            color: #495057;
-            font-weight: 500;
-        }
-        .nav-link.active {
-            color: #667eea;
-            background-color: #f8f9fa;
-        }
-    </style>
+    <link href="{{ url_for('static', filename='css/app-theme.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/admin.css') }}" rel="stylesheet">
 </head>
-<body>
-    <div class="header">
-        <div class="container">
-            <div class="d-flex justify-content-between align-items-center">
-                <h1 class="mb-0">后台文件管理</h1>
-                <div>
-                    <span class="me-3">管理员: {{ session['username'] }}</span>
-                    <a href="{{ url_for('chat') }}" class="btn btn-outline-light btn-sm me-2">返回聊天</a>
-                    <a href="{{ url_for('logout') }}" class="btn btn-light btn-sm">退出</a>
-                </div>
+<body class="app-page admin-page">
+    <header class="site-header">
+        <div class="header-content">
+            <a class="brand" href="{{ url_for('chat') }}" aria-label="仓语 · 返回对话">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span class="brand-word">仓语</span>
+                <span class="brand-sub">Data Copilot</span>
+            </a>
+            <span class="header-divider" aria-hidden="true"></span>
+            <h1 class="app-title">后台文件管理</h1>
+            <div class="user-info">
+                <span class="user-chip"><span class="mono">ADMIN</span>{{ session['username'] }}</span>
+                <a class="header-btn" href="{{ url_for('chat') }}">返回聊天</a>
+                <a class="header-btn" href="{{ url_for('logout') }}">退出</a>
             </div>
         </div>
-    </div>
+    </header>
 
-    <div class="container mt-4">
-        <div class="row">
-            <div class="col-md-3">
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0">管理菜单</h5>
+    <main class="admin-main">
+        <div class="admin-grid">
+            <aside class="admin-side">
+                <div class="panel admin-menu">
+                    <div class="panel-head">
+                        <span class="panel-kicker mono">Menu / 01</span>
+                        <h2 class="panel-title">管理菜单</h2>
                     </div>
-                    <div class="list-group list-group-flush">
-                        <a href="#upload" class="list-group-item list-group-item-action active" data-bs-toggle="tab">
-                            文件上传
+                    <nav class="admin-tabs" role="tablist" aria-label="后台功能">
+                        <a href="#upload" class="admin-tab active" data-bs-toggle="tab" role="tab" aria-controls="upload" aria-selected="true">
+                            <span class="tab-index mono">01</span>
+                            <span>文件上传</span>
+                            <span class="tab-arrow" aria-hidden="true">→</span>
                         </a>
-                        <a href="#files" class="list-group-item list-group-item-action" data-bs-toggle="tab">
-                            文件管理
+                        <a href="#files" class="admin-tab" data-bs-toggle="tab" role="tab" aria-controls="files" aria-selected="false">
+                            <span class="tab-index mono">02</span>
+                            <span>文件管理</span>
+                            <span class="tab-arrow" aria-hidden="true">→</span>
                         </a>
+                    </nav>
+                    <div class="admin-side-note">
+                        支持 .txt .md .pdf .doc .docx<br>.json .csv .xlsx · 单文件 ≤ 50 MB
                     </div>
                 </div>
-            </div>
+            </aside>
 
-            <div class="col-md-9">
+            <section class="admin-content">
                 <div class="tab-content">
                     <!-- 文件上传标签页 -->
-                    <div class="tab-pane fade show active" id="upload">
-                        <div class="card">
-                            <div class="card-header">
-                                <h5 class="mb-0">上传文件</h5>
+                    <div class="tab-pane fade show active" id="upload" role="tabpanel">
+                        <div class="panel">
+                            <div class="panel-head panel-head--row">
+                                <div>
+                                    <span class="panel-kicker mono">Upload / 01</span>
+                                    <h2 class="panel-title">上传文件</h2>
+                                </div>
+                                <span class="panel-tag mono">Knowledge Base</span>
                             </div>
-                            <div class="card-body">
+                            <div class="panel-body card-body">
                                 <div class="upload-area" id="uploadArea">
-                                    <div style="font-size: 3rem; color: #6c757d; margin-bottom: 1rem;">📁</div>
-                                    <h5>拖放文件到这里或点击选择</h5>
-                                    <p class="text-muted">支持的文件类型: .txt, .md, .pdf, .doc, .docx, .json, .csv, .xlsx</p>
-                                    <p class="text-muted">最大文件大小: 50MB</p>
+                                    <div class="upload-glyph" aria-hidden="true"><span class="upload-glyph-mark">↑</span></div>
+                                    <h3 class="upload-title">拖放文件到这里，或点击选择</h3>
+                                    <p class="upload-desc">支持的文件类型: .txt, .md, .pdf, .doc, .docx, .json, .csv, .xlsx</p>
+                                    <p class="upload-desc upload-desc--muted">最大文件大小: 50MB</p>
                                     <input type="file" id="fileInput" style="display: none;" multiple>
                                     <button type="button" class="btn btn-primary mt-3" onclick="document.getElementById('fileInput').click()">
                                         选择文件
                                     </button>
                                 </div>
 
-                                <div id="uploadProgress" class="mt-4" style="display: none;">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <span>上传进度</span>
-                                        <span id="progressText">0%</span>
+                                <div id="uploadProgress" class="upload-progress mt-4" style="display: none;">
+                                    <div class="progress-meta">
+                                        <span class="mono">Uploading</span>
+                                        <span id="progressText" class="mono progress-num">0%</span>
                                     </div>
                                     <div class="progress">
                                         <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
@@ -126,18 +92,21 @@
                     </div>
 
                     <!-- 文件管理标签页 -->
-                    <div class="tab-pane fade" id="files">
-                        <div class="card">
-                            <div class="card-header d-flex justify-content-between align-items-center">
-                                <h5 class="mb-0">已上传文件</h5>
+                    <div class="tab-pane fade" id="files" role="tabpanel">
+                        <div class="panel">
+                            <div class="panel-head panel-head--row">
+                                <div>
+                                    <span class="panel-kicker mono">Files / 02</span>
+                                    <h2 class="panel-title">已上传文件</h2>
+                                </div>
                                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="refreshFileList()">
                                     刷新列表
                                 </button>
                             </div>
-                            <div class="card-body">
+                            <div class="panel-body card-body">
                                 <div id="fileList" class="file-list">
-                                    <div class="text-center text-muted py-5">
-                                        <div style="font-size: 3rem; margin-bottom: 1rem;">📁</div>
+                                    <div class="empty-state">
+                                        <span class="empty-glyph mono" aria-hidden="true">[ ]</span>
                                         <p>暂无文件</p>
                                     </div>
                                 </div>
@@ -145,9 +114,9 @@
                         </div>
                     </div>
                 </div>
-            </div>
+            </section>
         </div>
-    </div>
+    </main>
 
     <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
     <script>
@@ -254,29 +223,29 @@
                 if (data.files && data.files.length > 0) {
                     fileList.innerHTML = data.files.map(file => `
                         <div class="file-item">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <h6 class="mb-1">${file.name}</h6>
+                            <div class="file-main">
+                                <span class="file-glyph mono" aria-hidden="true">FILE</span>
+                                <div class="file-info">
+                                    <h6 class="file-name">${file.name}</h6>
                                     <small class="file-size">
-                                        ${formatFileSize(file.size)} •
-                                        ${new Date(file.upload_time * 1000).toLocaleString()}
+                                        ${formatFileSize(file.size)} · ${new Date(file.upload_time * 1000).toLocaleString()}
                                     </small>
                                 </div>
-                                <div>
-                                    <button class="btn btn-outline-primary btn-sm me-2" onclick="downloadFile('${file.name}')">
-                                        下载
-                                    </button>
-                                    <button class="btn btn-outline-danger btn-sm" onclick="deleteFile('${file.name}')">
-                                        删除
-                                    </button>
-                                </div>
+                            </div>
+                            <div class="file-actions">
+                                <button class="btn btn-outline-primary btn-sm" onclick="downloadFile('${file.name}')">
+                                    下载
+                                </button>
+                                <button class="btn btn-outline-danger btn-sm" onclick="deleteFile('${file.name}')">
+                                    删除
+                                </button>
                             </div>
                         </div>
                     `).join('');
                 } else {
                     fileList.innerHTML = `
-                        <div class="text-center text-muted py-5">
-                            <div style="font-size: 3rem; margin-bottom: 1rem;">📁</div>
+                        <div class="empty-state">
+                            <span class="empty-glyph mono" aria-hidden="true">[ ]</span>
                             <p>暂无文件</p>
                         </div>
                     `;

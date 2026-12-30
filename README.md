@@ -156,7 +156,7 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 
 | 路由 | 方法 | 说明 |
 |---|---|---|
-| `/` | GET | 未登录跳 `/login`，已登录跳 `/chat` |
+| `/` | GET | 未登录返回落地页 `landing.html`（产品介绍 + 进入助手/注册入口），已登录跳 `/chat` |
 | `/register` `/login` `/logout` | GET/POST | 注册（密码≥6 位，Werkzeug 哈希）、登录（写 session、更新 last_login）、登出 |
 | `/chat` | GET | 聊天页；查询对话数判断首次访问（is_first_visit 触发欢迎消息） |
 | `/api/chat` | POST/GET | 空 query 返回欢迎语；否则 意图识别 + RAG，保存对话返回 JSON |
@@ -167,9 +167,9 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 | `/api/download/<filename>` | GET | 仅管理员；safe_join 防路径穿越；读入内存返回（避免 Windows 句柄锁） |
 | `/api/delete/<filename>` | DELETE | 仅管理员；保护 index_define.md；删文件 + 清 Doris 向量 + 删 file_uploads 记录 |
 
-前端 `templates/`：`login.html`、`register.html`、`chat.html`、`admin.html`（Bootstrap 页面；
-`chat.html` 用 marked 4.3.0 渲染 Markdown + highlight.js 高亮 SQL、打字机效果、点赞/星级评价、欢迎语）。
-静态资源已本地化到 `static/vendor/`（bootstrap 5.3.0、marked 4.3.0、highlight.js 11.7.0），不依赖外网 CDN。
+前端 `templates/`：五页面统一 Terminal Industries 工业风（白 `#FFFFFF` + 浅灰 `#F0F0F0` + 墨绿 `#052424` + 青柠 `#ABFF02`，Inter Tight / Geist Mono 本地字体，无阴影，控件 radius 8px / 卡片 24px；风格清单见 `docs/风格提取清单_Terminal工业风.md`）：
+`landing.html`（未登录落地页）+ `_auth_brand.html`（登录/注册共用左侧品牌面板）、`login.html`、`register.html`（深墨绿背景 + 白色表单分栏）、`chat.html`（墨绿头部 + 白色画布 + 浅灰消息气泡 + 青柠发送键；marked 4.3.0 渲染 Markdown + highlight.js 高亮 SQL、打字机效果、点赞/星级评价、欢迎语）、`admin.html`（墨绿头部 + 浅灰画布 + 白色面板，文件上传/管理）。
+静态资源已本地化到 `static/vendor/`（bootstrap 5.3.0、marked 4.3.0、highlight.js 11.7.0），不依赖外网 CDN；样式在 `static/css/`：`landing.css`、`app-theme.css`（内页共享 tokens/按钮/表单/提示条/顶部栏）、`auth.css`、`chat.css`、`admin.css`，交互在 `static/js/landing.js`，字体在 `static/fonts/`。
 
 ## 7. 文件清单
 
@@ -199,8 +199,15 @@ PROPERTIES ("replication_allocation" = "tag.location.default: 1");
 ├── rag.py                        # 三套 Prompt 模板 + 对话历史 + MetricRAGSystem.query_metric
 ├── intent_recognition.py         # 意图识别 Prompt + 解析 + 分派
 ├── app.py                        # Flask 入口
-├── templates/                    # login / register / chat / admin 四页面
+├── templates/                    # landing / login / register / chat / admin 五页面
 ├── static/vendor/                # 本地化的 bootstrap/marked/highlight.js
+├── static/css/landing.css        # 落地页样式（Terminal 工业风 tokens / 组件 / 响应式 / reduced-motion）
+├── static/css/app-theme.css      # 内页共享主题（tokens / 字体 / 按钮 / 表单 / 提示条 / 顶部栏）
+├── static/css/auth.css           # 登录 / 注册页样式（墨绿品牌面板 + 白色表单面板）
+├── static/css/chat.css           # 聊天页样式（头部 / 气泡 / Markdown / 评价 / 输入区）
+├── static/css/admin.css          # 后台管理样式（侧边菜单 / 上传区 / 文件列表）
+├── static/js/landing.js          # 落地页交互（导航深浅切换、控制台标签页、数字滚动、滚动揭示）
+├── static/fonts/                 # 本地免费字体 Inter Tight + Geist Mono（SIL OFL，latin 子集）
 └── scripts/
     ├── init_doris.py             # 建 Doris 向量表 + 校验（8 项）
     ├── test_doris_vector.py      # 3 条测试向量写入 + l2_distance_approximate 检索（5 项）
@@ -258,7 +265,7 @@ python app.py                       # http://127.0.0.1:5000
 | `scripts/test_offline_flow.py` | index_define.md 16 chunk 判重（第 2 次 0 插入）；「支付GMV指标口径」「履约P90和准时率」检索命中；按文档删除 | 8/8 |
 | `scripts/test_online_flow.py` | 意图解析单测；新元数据表/字段/血缘模糊匹配；Text-to-SQL 解析与只读安全校验；fresh_ads 近7天 GMV=124360.76；5 条端到端链路（表/字段/指标/数据查询/其他）+ 表血缘问答 + 上下文追问（那昨天呢）+ 对话历史落盘 | 15/15 |
 | `eval/run_eval.py` | 25 题评测集：意图准确率 100%、找表 6/6、找字段 4/4、指标口径 Hit@3 4/4、Text-to-SQL Valid SQL 100% / 执行准确率 10/10 | 基线 |
-| `scripts/test_web_flow.py` | 未登录跳转/登录/聊天/评价/权限拦截/管理员后台/上传→向量化→下载→删除清向量/知识库保护 | 16/16 |
+| `scripts/test_web_flow.py` | 未登录返回落地页/登录/聊天/评价/权限拦截/管理员后台/上传→向量化→下载→删除清向量/知识库保护（16 项） | 12-28 全过（16/16，五页面统一配色的同一轮改动后复测） |
 
 ## 10. 关键设计点
 

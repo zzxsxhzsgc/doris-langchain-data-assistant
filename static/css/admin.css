@@ -1,0 +1,331 @@
+/* 后台管理：墨绿头部 + 浅灰画布 + 白色面板 + 青柠主操作（无阴影） */
+
+body.admin-page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--taste-card);
+}
+
+/* ---------- 主体布局 ---------- */
+.admin-main {
+    flex: 1;
+    padding: 32px 0 56px;
+}
+.admin-grid {
+    width: min(1360px, 100% - 2 * clamp(16px, 3vw, 40px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.panel {
+    background: #ffffff;
+    border: 1px solid var(--taste-line-soft);
+    border-radius: var(--taste-radius-card);
+    overflow: hidden;
+}
+.panel-head { padding: 26px 28px 0; }
+.panel-head--row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--taste-line-soft);
+}
+.panel-kicker {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--taste-ink-faint);
+}
+.panel-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    color: var(--taste-ink);
+}
+.panel-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--taste-line);
+    border-radius: var(--taste-radius);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    color: var(--taste-ink-soft);
+}
+.panel-body { padding: 24px 28px 28px; }
+
+/* ---------- 左侧菜单 ---------- */
+.admin-menu .panel-head {
+    padding: 26px 24px 20px;
+    border-bottom: 1px solid var(--taste-line-soft);
+}
+.admin-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+}
+.admin-tab {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    color: var(--taste-ink);
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 0.18s ease-out, color 0.18s ease-out;
+}
+.admin-tab:hover { background: var(--taste-card); color: var(--taste-ink); }
+.admin-tab .tab-index {
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    color: var(--taste-ink-faint);
+}
+.admin-tab .tab-arrow {
+    margin-left: auto;
+    font-family: var(--taste-mono);
+    font-size: 12px;
+    line-height: 1;
+    opacity: 0.35;
+    transform: translateX(-4px);
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
+}
+.admin-tab:hover .tab-arrow { opacity: 1; transform: translateX(0); }
+.admin-tab.active {
+    background: var(--taste-ink);
+    color: #ffffff;
+}
+.admin-tab.active .tab-index,
+.admin-tab.active .tab-arrow {
+    color: var(--taste-accent);
+    opacity: 1;
+}
+.admin-side-note {
+    margin: 4px 24px 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--taste-line-soft);
+    font-family: var(--taste-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    line-height: 1.75;
+    letter-spacing: 0.06em;
+    color: var(--taste-ink-faint);
+}
+
+/* ---------- 上传区 ---------- */
+.upload-area {
+    padding: 44px 24px;
+    border: 1.5px dashed var(--taste-line);
+    border-radius: 16px;
+    background: #ffffff;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.18s ease-out, background-color 0.18s ease-out;
+}
+.upload-area:hover {
+    border-color: var(--taste-ink);
+    background: rgba(171, 255, 2, 0.08);
+}
+.upload-area.dragover {
+    border-color: var(--taste-ink);
+    border-style: solid;
+    background: rgba(171, 255, 2, 0.18);
+}
+.upload-glyph {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 18px;
+    border-radius: 12px;
+    background: var(--taste-ink);
+    color: var(--taste-accent);
+}
+.upload-glyph-mark {
+    font-family: var(--taste-mono);
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1;
+}
+.upload-title {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--taste-ink);
+}
+.upload-desc {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--taste-ink-soft);
+}
+.upload-desc--muted { color: var(--taste-ink-faint); }
+
+/* 上传进度 */
+.upload-progress .progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--taste-ink-faint);
+}
+.upload-progress .progress-num { color: var(--taste-ink); }
+.upload-progress .progress {
+    height: 8px;
+    border-radius: 100px;
+    background: var(--taste-line-soft);
+    overflow: hidden;
+}
+.upload-progress .progress-bar {
+    background: var(--taste-ink);
+    border-radius: 100px;
+    transition: width 0.2s ease-out;
+}
+
+/* ---------- 文件列表 ---------- */
+.file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 520px;
+    overflow-y: auto;
+}
+.file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border: 1px solid var(--taste-line-soft);
+    border-radius: 14px;
+    background: var(--taste-card);
+    transition: border-color 0.18s ease-out, background-color 0.18s ease-out;
+}
+.file-item:hover {
+    border-color: var(--taste-line);
+    background: #ffffff;
+}
+.file-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1 1 240px;
+    min-width: 0;
+}
+.file-glyph {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--taste-radius);
+    background: var(--taste-ink);
+    color: var(--taste-accent);
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+}
+.file-info { min-width: 0; }
+.file-name {
+    margin: 0 0 3px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--taste-ink);
+    overflow-wrap: anywhere;
+}
+.file-size {
+    display: block;
+    font-family: var(--taste-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--taste-ink-faint);
+}
+.file-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+}
+
+/* 空状态 */
+.empty-state {
+    padding: 56px 16px;
+    text-align: center;
+    color: var(--taste-ink-faint);
+}
+.empty-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 14px;
+    border: 1px dashed var(--taste-line);
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--taste-ink-faint);
+}
+.empty-state p { margin: 0; font-size: 14px; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 900px) {
+    .admin-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+    .admin-tabs {
+        flex-direction: row;
+        flex-wrap: wrap;
+        padding: 12px;
+    }
+    .admin-tab {
+        flex: 1 1 160px;
+        padding: 12px 14px;
+    }
+    .admin-tab .tab-arrow { display: none; }
+    .admin-side-note { margin: 0 24px 20px; }
+}
+
+@media (max-width: 720px) {
+    .header-content { height: 60px; gap: 10px; }
+    .header-divider,
+    .app-title,
+    .user-chip { display: none; }
+    .header-content .brand-sub { display: none; }
+    .header-btn { padding: 0 10px; }
+    .admin-main { padding: 20px 0 40px; }
+    .panel { border-radius: 20px; }
+    .panel-head { padding: 22px 18px 0; }
+    .panel-head--row { padding-bottom: 16px; }
+    .panel-body { padding: 18px 18px 22px; }
+    .admin-menu .panel-head { padding: 20px 18px 16px; }
+    .admin-side-note { margin: 0 18px 18px; }
+    .panel-title { font-size: 20px; }
+    .upload-area { padding: 32px 16px; }
+    .file-actions { width: 100%; justify-content: flex-end; }
+}

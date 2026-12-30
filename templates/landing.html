@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>仓语 CANGYU · 生鲜数仓对话式数据助手</title>
+    <meta name="description" content="仓语是生鲜前置仓数仓的对话式数据助手：查表、读字段、对口径、用自然语言查数据，每个数字都来自真实元数据与真实执行结果。">
+    <link rel="preload" href="{{ url_for('static', filename='fonts/inter-tight-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/geist-mono-latin-wght-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}">
+</head>
+<body class="landing">
+
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<!-- 浮动导航：深色首屏上是半透明深底，滚到浅色区后自动切换为浅底 -->
+<header class="site-nav" id="site-nav">
+    <a class="nav-brand" href="#top" aria-label="仓语 首页">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-word">仓语</span>
+        <span class="brand-sub mono">CANGYU / DATA COPILOT</span>
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+        <a href="#modules">能力</a>
+        <a href="#evidence">底账</a>
+        <a href="#flow">链路</a>
+        <a href="#eval">评测</a>
+    </nav>
+    <div class="nav-actions">
+        <a class="nav-login" href="{{ url_for('login') }}">登录</a>
+        <a class="btn btn-soft nav-secondary" href="{{ url_for('register') }}">注册</a>
+        <a class="btn btn-primary" href="{{ url_for('login') }}">开始提问</a>
+    </div>
+</header>
+
+<main id="main">
+
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="hero-bg" aria-hidden="true">
+            <svg class="hero-rings" viewBox="0 0 720 720" fill="none">
+                <circle cx="360" cy="360" r="118" stroke="rgba(255,255,255,.10)" stroke-width="1"/>
+                <circle cx="360" cy="360" r="206" stroke="rgba(255,255,255,.09)" stroke-width="1"/>
+                <circle class="spin" cx="360" cy="360" r="292" stroke="rgba(171,255,2,.26)" stroke-width="1" stroke-dasharray="2 12"/>
+                <circle cx="360" cy="360" r="378" stroke="rgba(255,255,255,.07)" stroke-width="1"/>
+                <path d="M360 0V720M0 360H720" stroke="rgba(255,255,255,.06)" stroke-width="1"/>
+                <circle cx="568" cy="216" r="4" fill="#abff02"/>
+                <circle cx="157" cy="487" r="3" fill="#abff02"/>
+                <circle cx="360" cy="360" r="5" fill="#abff02"/>
+                <circle cx="360" cy="360" r="16" stroke="rgba(171,255,2,.4)" stroke-width="1"/>
+            </svg>
+        </div>
+
+        <div class="hero-inner">
+            <div class="hero-copy">
+                <p class="hero-kicker mono" data-hero style="--i:0">
+                    <span class="tick" aria-hidden="true"></span>FRESH WAREHOUSE · DATA COPILOT · V1.0
+                </p>
+                <h1 id="hero-title" data-hero style="--i:1">把 62 张表，<br>问成<span class="hl">一句话</span>。</h1>
+                <p class="hero-lede" data-hero style="--i:2">
+                    仓语是生鲜前置仓数仓的对话式数据助手。说人话，就能查表、读字段、对口径、出 SQL——每一个数字，都来自真实元数据与真实执行结果。
+                </p>
+                <div class="hero-cta" data-hero style="--i:3">
+                    <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">进入助手 <span class="arrow" aria-hidden="true">→</span></a>
+                    <a class="btn btn-outline-light btn-lg" href="#flow">看看怎么工作</a>
+                </div>
+                <p class="hero-stack mono" data-hero style="--i:4">DORIS 4.0 · LANGCHAIN · QWEN-FLASH · MYSQL 8.0</p>
+            </div>
+
+            <!-- 控制台：三张真实回放卡片，不是装饰假数据 -->
+            <div class="hero-console" data-hero style="--i:3">
+                <div class="console-top mono">
+                    <span>QUERY CONSOLE</span>
+                    <span class="console-status"><i aria-hidden="true"></i>FRESH_ADS ONLINE</span>
+                </div>
+
+                <div class="console-tabs" role="tablist" aria-label="示例问题">
+                    <button class="console-tab mono" role="tab" id="tab-0" aria-selected="true" aria-controls="panel-0" data-tab="0">Q1 · 查数据</button>
+                    <button class="console-tab mono" role="tab" id="tab-1" aria-selected="false" aria-controls="panel-1" data-tab="1" tabindex="-1">Q2 · 问口径</button>
+                    <button class="console-tab mono" role="tab" id="tab-2" aria-selected="false" aria-controls="panel-2" data-tab="2" tabindex="-1">Q3 · 找表</button>
+                </div>
+
+                <div class="console-body">
+                    <!-- 面板 1：数据查询 -->
+                    <div class="console-panel" id="panel-0" role="tabpanel" aria-labelledby="tab-0" tabindex="0">
+                        <div class="console-meta mono"><span>Q1 · 数据查询</span><span>TEXT-TO-SQL</span></div>
+                        <p class="cq">“最近 7 天每天 GMV 是多少？”</p>
+<pre class="code"><code><span class="kw">SELECT</span> dt, ROUND(<span class="fn">SUM</span>(gmv_amount), 2) <span class="kw">AS</span> gmv
+<span class="kw">FROM</span> fresh_ads.ads_trade_gmv_dt
+<span class="kw">WHERE</span> dt <span class="kw">BETWEEN</span> DATE_SUB((<span class="kw">SELECT MAX</span>(dt) <span class="kw">FROM</span>
+    fresh_ads.ads_trade_gmv_dt), <span class="kw">INTERVAL</span> 6 <span class="kw">DAY</span>)
+  <span class="kw">AND</span> (<span class="kw">SELECT MAX</span>(dt) <span class="kw">FROM</span> fresh_ads.ads_trade_gmv_dt)
+<span class="kw">GROUP BY</span> dt <span class="kw">ORDER BY</span> dt;</code></pre>
+                        <div class="bars" role="img" aria-label="2026-12-13 至 12-19 每日 GMV：21361.19、15336.40、15078.63、17286.46、17286.46、17286.46、20725.16，合计 124360.76 元">
+                            <span class="bar is-peak" style="--h:100%" data-v="21,361.19"></span>
+                            <span class="bar" style="--h:71.8%" data-v="15,336.40"></span>
+                            <span class="bar" style="--h:70.6%" data-v="15,078.63"></span>
+                            <span class="bar" style="--h:80.9%" data-v="17,286.46"></span>
+                            <span class="bar" style="--h:80.9%" data-v="17,286.46"></span>
+                            <span class="bar" style="--h:80.9%" data-v="17,286.46"></span>
+                            <span class="bar is-peak" style="--h:97%" data-v="20,725.16"></span>
+                        </div>
+                        <div class="bar-labels mono" aria-hidden="true">
+                            <span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span>
+                        </div>
+                        <div class="console-sum">
+                            <span class="mono">7 日合计</span>
+                            <strong class="mono" data-count="124360.76" data-decimals="2">124,360.76</strong>
+                            <span class="mono">元</span>
+                        </div>
+                        <p class="console-note mono">SOURCE · fresh_ads.ads_trade_gmv_dt · 2026-12-13 → 12-19</p>
+                    </div>
+
+                    <!-- 面板 2：指标口径 -->
+                    <div class="console-panel" id="panel-1" role="tabpanel" aria-labelledby="tab-1" tabindex="0" hidden>
+                        <div class="console-meta mono"><span>Q2 · 指标口径</span><span>VECTOR RAG</span></div>
+                        <p class="cq">“支付 GMV 怎么算？”</p>
+                        <div class="formula mono">支付 GMV = <span class="kw">SUM</span>(<span class="fn">gmv_amount</span>)</div>
+                        <ul class="facts">
+                            <li><span class="mono">来源表</span><span class="mono val">fresh_ads.ads_trade_gmv_dt</span></li>
+                            <li><span class="mono">统计粒度</span><span>仓 × 类目 × 日（dt）</span></li>
+                            <li><span class="mono">净 GMV</span><span>扣退款：<span class="mono val">net_gmv_amount</span></span></li>
+                            <li><span class="mono">检索方式</span><span>embedding + Doris ANN · top_k = 3</span></li>
+                        </ul>
+                        <p class="console-note mono">SOURCE · 指标知识库 index_define.md · 6 组生鲜口径</p>
+                    </div>
+
+                    <!-- 面板 3：找表 -->
+                    <div class="console-panel" id="panel-2" role="tabpanel" aria-labelledby="tab-2" tabindex="0" hidden>
+                        <div class="console-meta mono"><span>Q3 · 表信息</span><span>METADATA + LINEAGE</span></div>
+                        <p class="cq">“dwd_trade_pay_detail_suc_inc 是做什么的？”</p>
+                        <div class="table-hit">
+                            <span class="tag-lime mono">fresh_dwd · DWD</span>
+                            <h4 class="mono">dwd_trade_pay_detail_suc_inc</h4>
+                            <p>支付成功明细事实表：记录订单在交易链路中支付成功的明细，支撑 GMV、退款率、仓库绩效等指标。</p>
+                        </div>
+                        <ul class="facts">
+                            <li><span class="mono">上游 5 张</span><span>含 <span class="mono val">ods_trade_payment_info_inc</span> 等</span></li>
+                            <li><span class="mono">下游 5 张</span><span>含 <span class="mono val">ads_trade_funnel_dt</span> 等</span></li>
+                            <li><span class="mono">元数据</span><span>MySQL 最新 dt 快照 · 表级一跳血缘</span></li>
+                        </ul>
+                        <p class="console-note mono">SOURCE · data_metadata · 62 TABLES / 79 EDGES</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="hero-foot mono">
+            <span>SCROLL TO EXPLORE <span class="down" aria-hidden="true">↓</span></span>
+            <span>5 INTENTS · 9 ADS TABLES · 31 DAYS</span>
+        </div>
+    </section>
+
+    <!-- ============ 宣言 ============ -->
+    <section class="statement" aria-labelledby="statement-title">
+        <div class="wrap statement-grid">
+            <h2 class="statement-copy" id="statement-title" data-reveal>
+                不是又一个聊天框，<br>而是一套<span class="mark">能被追问</span>的数据链路。
+            </h2>
+            <div class="statement-aside" data-reveal>
+                <span class="kicker mono">00 / MANIFESTO</span>
+                <p>意图先路由，再去取上下文；查数先生成 SQL，再校验、执行、比对。模型只负责表达，数字交给数据库。</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 四条能力路径 ============ -->
+    <section class="modules" id="modules" aria-labelledby="modules-title">
+        <div class="wrap">
+            <header class="section-head">
+                <p class="kicker mono" data-reveal>01 — CAPABILITIES</p>
+                <h2 class="section-title" id="modules-title" data-reveal>四条路径，<br>一个入口。</h2>
+                <p class="section-note" data-reveal>五类意图里，四类查询各走各的检索路径：元数据、向量知识库、Text-to-SQL。你只需要把问题说清楚。</p>
+            </header>
+        </div>
+        <div class="wrap modules-rail">
+            <article class="module-card card-gray" data-reveal>
+                <div class="card-top">
+                    <span class="card-index mono">01</span>
+                    <span class="mono">FIND TABLES</span>
+                </div>
+                <div class="card-main">
+                    <h3>找表</h3>
+                    <p>表名、缩写，甚至一句业务描述都行。先命中 62 张表的最新元数据快照，再把一跳上下游血缘一起交出来；查不到时回退到上传的建表文档。</p>
+                </div>
+                <div class="card-foot">
+                    <span class="card-tag mono">62 TABLES · LATEST SNAPSHOT</span>
+                    <span class="card-eg mono">dwd_trade_pay_detail_suc_inc</span>
+                </div>
+            </article>
+
+            <article class="module-card card-gray" data-reveal>
+                <div class="card-top">
+                    <span class="card-index mono">02</span>
+                    <span class="mono">READ COLUMNS</span>
+                </div>
+                <div class="card-main">
+                    <h3>找字段</h3>
+                    <p>一个字段名，说清它在哪张表、什么类型、业务上代表什么。627 个字段的注释来自数仓 DDL 自动解析，不靠手写猜。</p>
+                </div>
+                <div class="card-foot">
+                    <span class="card-tag mono">627 COLUMNS · DDL PARSED</span>
+                    <span class="card-eg mono">gmv_amount → ads_trade_gmv_dt</span>
+                </div>
+            </article>
+
+            <article class="module-card card-dark" data-reveal>
+                <div class="card-top">
+                    <span class="card-index mono">03</span>
+                    <span class="mono">METRIC RAG</span>
+                </div>
+                <div class="card-main">
+                    <h3>指标口径</h3>
+                    <p>支付 GMV、履约 P90、损耗率、周转天数、综合评分——6 组口径经 embedding 进入 Doris 向量库，答案带公式、粒度与时间范围。</p>
+                </div>
+                <div class="card-foot">
+                    <span class="card-tag mono">DORIS ANN · TOP_K = 3</span>
+                    <span class="card-eg mono">履约 P90 = 按签收单量加权的 90 分位</span>
+                </div>
+            </article>
+
+            <article class="module-card card-lime" data-reveal>
+                <div class="card-top">
+                    <span class="card-index mono">04</span>
+                    <span class="mono">TEXT-TO-SQL</span>
+                </div>
+                <div class="card-main">
+                    <h3>数据查询</h3>
+                    <p>把问题写成 SQL，只读校验、强制 LIMIT 200，在 9 张 ADS 表、31 天真实数据上执行；报错会回灌给模型修正一次。</p>
+                </div>
+                <div class="card-foot">
+                    <span class="card-tag mono">FRESH_ADS · 14,871 ROWS</span>
+                    <a class="card-cta mono" href="{{ url_for('login') }}">现在去问一句 <span class="arrow" aria-hidden="true">↗</span></a>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <!-- ============ 数据底账（深色带） ============ -->
+    <section class="evidence" id="evidence" aria-labelledby="evidence-title">
+        <div class="wrap">
+            <header class="section-head">
+                <p class="kicker mono" data-reveal>02 — EVIDENCE</p>
+                <h2 class="section-title" id="evidence-title" data-reveal>数字，不修辞。</h2>
+                <p class="section-note" data-reveal>下面每一个数字都能在项目里复现：脚本解析、写入 MySQL、导入 Doris、跑评测集。没有手工填写的漂亮值。</p>
+            </header>
+
+            <div class="stats">
+                <div class="stat" data-reveal>
+                    <div class="stat-num"><span data-count="62">62</span><span class="unit mono">TABLES</span></div>
+                    <p class="stat-cn">张表，ODS → ADS 五层齐备</p>
+                    <p class="stat-en mono">META SNAPSHOT · 20261226</p>
+                </div>
+                <div class="stat" data-reveal>
+                    <div class="stat-num"><span data-count="627">627</span><span class="unit mono">COLUMNS</span></div>
+                    <p class="stat-cn">个字段，565 业务字段 + 62 分区 dt</p>
+                    <p class="stat-en mono">PARSED BY SQLGLOT</p>
+                </div>
+                <div class="stat" data-reveal>
+                    <div class="stat-num"><span data-count="79">79</span><span class="unit mono">EDGES</span></div>
+                    <p class="stat-cn">条表级血缘，覆盖 35 张下游表</p>
+                    <p class="stat-en mono">36 / 36 INSERT PARSED</p>
+                </div>
+                <div class="stat" data-reveal>
+                    <div class="stat-num"><span data-count="25">25</span><span class="stat-den mono">/25</span><span class="unit mono">PASSED</span></div>
+                    <p class="stat-cn">道评测题全部通过，含 1 题自修正</p>
+                    <p class="stat-en mono">EVAL BASELINE · 2026-12-26</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 一次提问的链路 ============ -->
+    <section class="flow" id="flow" aria-labelledby="flow-title">
+        <div class="wrap">
+            <header class="section-head">
+                <p class="kicker mono" data-reveal>03 — PIPELINE</p>
+                <h2 class="section-title" id="flow-title" data-reveal>一次提问，<br>六步落地。</h2>
+                <p class="section-note" data-reveal>数据查询走完整六步；找表、找字段、问口径在前三步取完上下文，直接进入最后一步组织回答。</p>
+            </header>
+
+            <ol class="flow-list">
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">01</span>
+                    <span class="flow-name">听懂意图 <small class="mono">INTENT</small></span>
+                    <span class="flow-desc">结合最近 6 轮对话，先判断这是找表、找字段、问口径、查数据，还是其他。</span>
+                    <span class="flow-tag mono">5 INTENTS</span>
+                </li>
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">02</span>
+                    <span class="flow-name">分派检索 <small class="mono">ROUTE</small></span>
+                    <span class="flow-desc">表与字段查 MySQL 最新元数据快照；指标走 Doris 向量检索；数据查询进入 Text-to-SQL。</span>
+                    <span class="flow-tag mono">3 SOURCES</span>
+                </li>
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">03</span>
+                    <span class="flow-name">组装上下文 <small class="mono">CONTEXT</small></span>
+                    <span class="flow-desc">把检索结果、表血缘、口径片段拼成一段上下文，连同最近 5 条历史交给大模型。</span>
+                    <span class="flow-tag mono">1 PROMPT</span>
+                </li>
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">04</span>
+                    <span class="flow-name">生成与校验 <small class="mono">GENERATE</small></span>
+                    <span class="flow-desc">只允许单条 SELECT / WITH；自动去注释、拦截写操作、统一 LIMIT 200 行。</span>
+                    <span class="flow-tag mono">READ-ONLY</span>
+                </li>
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">05</span>
+                    <span class="flow-name">执行与自修正 <small class="mono">EXECUTE</small></span>
+                    <span class="flow-desc">在 MySQL fresh_ads 上真实执行；报错回灌给模型改一次；结果为空就明说为空。</span>
+                    <span class="flow-tag mono">FRESH_ADS</span>
+                </li>
+                <li class="flow-row" data-reveal>
+                    <span class="flow-idx mono">06</span>
+                    <span class="flow-name">输出结论 <small class="mono">ANSWER</small></span>
+                    <span class="flow-desc">SQL、结果表与解读一并返回；数字只来自查询结果，不允许编造。</span>
+                    <span class="flow-tag mono">MARKDOWN</span>
+                </li>
+            </ol>
+        </div>
+    </section>
+
+    <!-- ============ 评测基线 ============ -->
+    <section class="eval" id="eval" aria-labelledby="eval-title">
+        <div class="wrap eval-grid">
+            <div class="eval-intro">
+                <p class="kicker mono" data-reveal>04 — EVAL BASELINE</p>
+                <h2 class="section-title" id="eval-title" data-reveal>把准确率<br>摊开给你看。</h2>
+                <p class="eval-lead" data-reveal>25 道题覆盖五类意图；数据查询用同一套 SQL 执行结果比对口径，不看“像不像”，只看“对不对”。</p>
+                <p class="eval-meta mono" data-reveal>25 QUESTIONS · 2026-12-26 · 可复现脚本 eval/run_eval.py</p>
+            </div>
+
+            <div class="eval-card" data-reveal>
+                <div class="eval-card-top">
+                    <span class="mono">RESULT SHEET</span>
+                    <span class="eval-pass mono">25 / 25 PASS</span>
+                </div>
+                <div class="eval-row">
+                    <div class="eval-name"><span>找表</span><small class="mono">TABLE RETRIEVAL · 6 题</small></div>
+                    <span class="eval-score mono">6 / 6</span>
+                    <span class="eval-time mono">0.44s</span>
+                    <span class="eval-bar" style="--p:100%" aria-hidden="true"></span>
+                </div>
+                <div class="eval-row">
+                    <div class="eval-name"><span>找字段</span><small class="mono">COLUMN LOOKUP · 4 题</small></div>
+                    <span class="eval-score mono">4 / 4</span>
+                    <span class="eval-time mono">0.34s</span>
+                    <span class="eval-bar" style="--p:100%" aria-hidden="true"></span>
+                </div>
+                <div class="eval-row">
+                    <div class="eval-name"><span>指标口径</span><small class="mono">METRIC HIT@3 · 4 题</small></div>
+                    <span class="eval-score mono">4 / 4</span>
+                    <span class="eval-time mono">0.66s</span>
+                    <span class="eval-bar" style="--p:100%" aria-hidden="true"></span>
+                </div>
+                <div class="eval-row">
+                    <div class="eval-name"><span>数据查询 <em class="eval-flag mono">D02 自修正 1 次</em></span><small class="mono">VALID SQL + EXECUTION ACC · 10 题</small></div>
+                    <span class="eval-score mono">10 / 10</span>
+                    <span class="eval-time mono">1.67s</span>
+                    <span class="eval-bar" style="--p:100%" aria-hidden="true"></span>
+                </div>
+                <div class="eval-row">
+                    <div class="eval-name"><span>其他</span><small class="mono">FALLBACK · 1 题</small></div>
+                    <span class="eval-score mono">1 / 1</span>
+                    <span class="eval-time mono">0.27s</span>
+                    <span class="eval-bar" style="--p:100%" aria-hidden="true"></span>
+                </div>
+                <p class="eval-foot mono">意图路由准确率 25 / 25 · 首次有效 SQL 10 / 10 · 执行准确率 10 / 10</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ CTA ============ -->
+    <section class="cta" id="access" aria-labelledby="cta-title">
+        <div class="wrap cta-grid">
+            <h2 id="cta-title" data-reveal>今天的数据，<br><span class="hl">问出来。</span></h2>
+            <div class="cta-aside" data-reveal>
+                <div class="cta-actions">
+                    <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">进入助手 <span class="arrow" aria-hidden="true">→</span></a>
+                    <a class="btn btn-outline-light btn-lg" href="{{ url_for('register') }}">创建账号</a>
+                </div>
+                <p class="cta-meta mono">NO SETUP · WEB UI · 5 INTENTS<br>DORIS 4.0 · MYSQL 8.0 · LANGCHAIN</p>
+            </div>
+        </div>
+
+        <footer class="site-footer">
+            <div class="wrap footer-row">
+                <a class="nav-brand footer-brand" href="#top" aria-label="仓语 回到顶部">
+                    <span class="brand-mark" aria-hidden="true"></span>
+                    <span class="brand-word">仓语</span>
+                    <span class="brand-sub mono">CANGYU / DATA COPILOT</span>
+                </a>
+                <p class="footer-note">基于 Doris + LangChain 的生鲜前置仓数据智能运营助手 · 开源项目</p>
+                <p class="footer-meta mono">© 2026 · BUILT FOR FRESH WAREHOUSE DATA</p>
+            </div>
+        </footer>
+    </section>
+
+</main>
+
+<script src="{{ url_for('static', filename='js/landing.js') }}"></script>
+</body>
+</html>
